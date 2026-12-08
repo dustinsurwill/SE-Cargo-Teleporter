@@ -70,10 +70,10 @@ The Teleporter and destination blocks must be owned by the same person or the sa
 The mod is compiled by the game itself from `Data/Scripts`; the `.csproj` is only for the IDE. To test locally, copy the mod into the game's local `Mods` folder without editor/build leftovers:
 
 ```
-tools/deploy-local.sh        # add -n for a dry run
+tools/deploy-local.sh        # add -n for a dry run; set SE_MODS_DIR to override the detected folder
 ```
 
-Then enable the local mod `CargoTeleporter` in the game's mod menu. The same clean folder is what to publish from the game's mod menu (Publish / update), so `.idea`, `.vs`, `bin`, `obj`, `.sln` and `.csproj` don't end up in the workshop item.
+The script picks the Mods folder of the way the game was last started (native Linux / Pulsar uses `~/.config/SpaceEngineers/Mods`, Proton uses the Steam prefix). Then enable the local mod `CargoTeleporter` in the game's mod menu. The same clean folder is what to publish from the game's mod menu (Publish / update), so `.idea`, `.vs`, `bin`, `obj`, `.sln` and `.csproj` don't end up in the workshop item.
 
 ## Credits
 
