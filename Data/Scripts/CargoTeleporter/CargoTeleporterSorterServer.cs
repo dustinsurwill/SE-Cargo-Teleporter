@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -22,14 +22,18 @@ namespace CargoTeleporter
         "SmallBlockMediumSorterTeleport")]
     public class CargoTeleporterSorterServer : MyGameLogicComponent
     {
+        private enum Check { NotChecked, Yes, No }
+
         private MyCubeBlock _cargoTeleporter;
         private IMyInventory _inventory;
         private MyObjectBuilder_EntityBase _objectBuilder;
         private string _status;
-        private string _targetBlockName;
-        private string _targetGridName = "";
-        private bool _sending;
-        private string _oldName = "";
+        private string _configText;
+        private TeleporterConfig _config = new TeleporterConfig();
+        private string _rangeState = "";
+        private bool _importing;
+
+        private IMyTerminalBlock Terminal { get { return (IMyTerminalBlock) _cargoTeleporter; } }
 
         public override void Init(MyObjectBuilder_EntityBase objectBuilder)
         {
@@ -39,8 +43,9 @@ namespace CargoTeleporter
             _objectBuilder = objectBuilder;
             _cargoTeleporter = Entity as MyCubeBlock;
             base.Init(objectBuilder);
-            (_cargoTeleporter as IMyTerminalBlock).AppendingCustomInfo += AppendingCustomInfo;
-            (_cargoTeleporter as IMyTerminalBlock).CustomNameChanged += CustomNameChange;
+            Terminal.AppendingCustomInfo += AppendingCustomInfo;
+            Terminal.CustomNameChanged += SettingsChanged;
+            Terminal.CustomDataChanged += SettingsChanged;
         }
 
         public override MyObjectBuilder_EntityBase GetObjectBuilder(bool copy = false)
@@ -50,13 +55,31 @@ namespace CargoTeleporter
 
         public override void Close()
         {
+            if (_cargoTeleporter != null)
+            {
+                Terminal.AppendingCustomInfo -= AppendingCustomInfo;
+                Terminal.CustomNameChanged -= SettingsChanged;
+                Terminal.CustomDataChanged -= SettingsChanged;
+            }
+
             Logging.Close();
         }
 
         public override void UpdateBeforeSimulation100()
         {
-            if (_cargoTeleporter == null) return;
-            if (!((IMyFunctionalBlock) _cargoTeleporter).Enabled) return;
+            Process();
+        }
+
+        // The name or the Custom Data changed: pick the change up now instead of waiting for the next 100th frame.
+        private void SettingsChanged(IMyTerminalBlock block)
+        {
+            if (_importing) return;
+            Process();
+        }
+
+        private void Process()
+        {
+            if (_cargoTeleporter == null || _cargoTeleporter.MarkedForClose) return;
 
             try
             {
@@ -65,65 +88,80 @@ namespace CargoTeleporter
                     Write("MyAPIGateway.Session is null");
                     return;
                 }
-                
-                ParseName();
-                
-                if (_targetBlockName == "") return;
-                
-                if (_inventory == null) _inventory = _cargoTeleporter.GetInventory();
-                if (_sending && _inventory.Empty())
+
+                ImportNameTags();
+                var config = ReadConfig();
+
+                if (!((IMyFunctionalBlock) _cargoTeleporter).Enabled)
                 {
-                    UpdateStatus("Status: Source Empty");
+                    SetStatus("Off", config, Check.NotChecked, Check.NotChecked);
                     return;
                 }
-                
-                //We use true, if it goes through the ref; (which I treat like an out) it will be changed.
-                //If it goes through the linq; then we are unchanged and true is the correct value. (we have found the grid, it is this one)
-                bool gridFound = true;
-                IMyEntity targetBlock;
-                if (_targetGridName.Length > 2 && _targetGridName != _cargoTeleporter.CubeGrid.Name)
+
+                if (config.Block == "")
                 {
-                    targetBlock = GetTarget(ref gridFound);
-                }
-                else
-                {
-                    var cubeBlocks = _cargoTeleporter.CubeGrid.GetFatBlocks();
-                    targetBlock = cubeBlocks.First(x => x?.DisplayNameText == _targetBlockName && OwnershipUtils.IsSameFactionOrOwner(_cargoTeleporter, x));
+                    SetStatus("No target - pick a Target Block in the terminal", config, Check.NotChecked, Check.NotChecked);
+                    return;
                 }
 
-                var disonnectedStatus = "Status: Disconnected";
-                //If grid not found, 
+                if (_inventory == null) _inventory = _cargoTeleporter.GetInventory();
+
+                // Looking for the target walks the antenna network, which is the expensive part. When there is
+                // nothing to send and nobody is looking at the terminal, skip it.
+                if (config.Sending && _inventory.Empty() && !TeleporterTerminalControls.IsViewing(_cargoTeleporter))
+                {
+                    SetStatus("Idle - teleporter is empty", config, Check.NotChecked, Check.NotChecked);
+                    return;
+                }
+
+                bool gridFound;
+                IMyCubeGrid targetGrid;
+                var targetBlock = FindTarget(config, out gridFound, out targetGrid);
+                var gridCheck = gridFound ? Check.Yes : Check.No;
+
                 if (!gridFound)
                 {
                     Write("Grid Not Found");
+                    SetStatus("Waiting - no connection to the target grid (out of range, or its antenna is off/unpowered)", config, gridCheck, Check.NotChecked);
+                    return;
                 }
-                disonnectedStatus += $"\nGrid: {(gridFound ? "" : "Not ")}Found";
+
+                // Links are by id, so keep the stored names/ids current (follows renames).
+                Remember(config, targetGrid, targetBlock);
+
                 if (targetBlock == null)
                 {
                     Write("Target Not Found");
-                }
-                //This message should only ever say T/S Not Found, but in case I flubbed it; it can say found
-                disonnectedStatus += $"\n{(_sending ? "Target" : "Source")}: {(targetBlock != null ? "" : "Not ")}Found";
-
-                if (targetBlock == null || !gridFound)
-                {
-                    UpdateStatus(disonnectedStatus);
+                    SetStatus("Target block not found on the grid", config, gridCheck, Check.No);
                     return;
                 }
-                
-                var targetInventory = targetBlock.GetInventory();
-                var status = "Status: Connected\nTarget: ";
-                var targetStatus = targetInventory.IsFull ? "Full" : targetInventory.Empty() ? "Empty" : "Some";
-                var inventoryStatus = _inventory.IsFull ? "Full" : _inventory.Empty() ? "Empty" : "Some";
-                status += _sending ? targetStatus : inventoryStatus;
-                status += "\nSource: ";
-                status += !_sending ? targetStatus : inventoryStatus;
 
-                UpdateStatus(status);
-                
-                if (!targetInventory.IsFull && _sending)
+                var targetInventory = targetBlock.GetInventory();
+                if (targetInventory == null)
+                {
+                    SetStatus("Target block has no inventory", config, gridCheck, Check.Yes);
+                    return;
+                }
+
+                var inventories = "Teleporter inventory: " + Describe(_inventory) + "\nTarget inventory: " + Describe(targetInventory);
+                string headline;
+                if (config.Sending)
+                    headline = _inventory.Empty() ? "Idle - teleporter is empty"
+                        : targetInventory.IsFull ? "Blocked - target inventory is full"
+                        : "Teleporting";
+                else
+                    headline = targetInventory.Empty() ? "Idle - target is empty"
+                        : _inventory.IsFull ? "Blocked - teleporter inventory is full"
+                        : "Teleporting";
+                SetStatus(headline, config, gridCheck, Check.Yes, inventories);
+
+                // Only the server moves items. The logic runs on every machine that has the block loaded, and each
+                // client would otherwise send the same transfer request to the server.
+                if (MyAPIGateway.Multiplayer != null && !MyAPIGateway.Multiplayer.IsServer) return;
+
+                if (!targetInventory.IsFull && config.Sending)
                     targetInventory.TransferItemFrom(_inventory, 0, null, true, null, false);
-                else if (!targetInventory.Empty() && !_inventory.IsFull && !_sending)
+                else if (!targetInventory.Empty() && !_inventory.IsFull && !config.Sending)
                     _inventory.TransferItemFrom(targetInventory, 0, null, true, null, false);
             }
             catch (Exception ex)
@@ -132,189 +170,150 @@ namespace CargoTeleporter
             }
         }
 
+        /// <summary>
+        /// Older versions kept the settings in the block name as [T:..] [F:..] [G:..]. Tags found in the name are
+        /// moved into the settings (Custom Data) and removed from the name. Only the server does this, so that
+        /// every machine doesn't rewrite the same block.
+        /// </summary>
+        private void ImportNameTags()
+        {
+            if (MyAPIGateway.Multiplayer != null && !MyAPIGateway.Multiplayer.IsServer) return;
+
+            var name = Terminal.CustomName;
+            if (name == null || name.IndexOf('[') == -1) return;
+
+            var tags = NameParser.Parse(name);
+            if (!tags.HasAny) return;
+
+            var config = TeleporterConfig.Read(Terminal.CustomData);
+            config.Merge(tags);
+
+            _importing = true;
+            try
+            {
+                Terminal.CustomData = config.Write(Terminal.CustomData);
+                Terminal.CustomName = NameParser.Strip(name);
+            }
+            finally
+            {
+                _importing = false;
+            }
+
+            Write("Imported name tags: " + tags.Grid + ", " + tags.Block + ", " + tags.Sending);
+        }
+
+        private TeleporterConfig ReadConfig()
+        {
+            var text = Terminal.CustomData ?? "";
+            if (text != _configText || _config == null)
+            {
+                _config = TeleporterConfig.Read(text);
+                _configText = text;
+            }
+
+            return _config;
+        }
+
+        private bool UsesOwnGrid(TeleporterConfig config)
+        {
+            return GridNetwork.IsOwnGrid(config, _cargoTeleporter.CubeGrid);
+        }
+
+        /// <summary>
+        /// Updates the stored names/ids to what the target is called now. Always done in memory (so the status shows
+        /// current names); only the server writes it back to Custom Data.
+        /// </summary>
+        private void Remember(TeleporterConfig config, IMyCubeGrid grid, IMyEntity block)
+        {
+            var own = grid.EntityId == _cargoTeleporter.CubeGrid.EntityId;
+            var gridId = own ? 0 : grid.EntityId;
+            var gridName = own ? "" : grid.DisplayName;
+            var target = block as IMyCubeBlock;
+            var blockId = target != null ? target.EntityId : config.BlockId;
+            var blockName = target != null ? target.DisplayNameText : config.Block;
+
+            if (config.GridId == gridId && config.Grid == gridName && config.BlockId == blockId && config.Block == blockName) return;
+
+            config.GridId = gridId;
+            config.Grid = gridName;
+            config.BlockId = blockId;
+            config.Block = blockName;
+
+            if (MyAPIGateway.Multiplayer != null && !MyAPIGateway.Multiplayer.IsServer) return;
+
+            _importing = true;
+            try
+            {
+                Terminal.CustomData = config.Write(Terminal.CustomData);
+            }
+            finally
+            {
+                _importing = false;
+            }
+        }
+
+        private IMyEntity FindTarget(TeleporterConfig config, out bool gridFound, out IMyCubeGrid grid)
+        {
+            Write("Looking for [" + config.Grid + " #" + config.GridId + "] " + config.Block + " #" + config.BlockId);
+
+            IMyCubeGrid own = _cargoTeleporter.CubeGrid;
+            grid = GridNetwork.IsOwnGrid(config, own)
+                ? own
+                : GridNetwork.FindGrid(GridNetwork.Enumerate(_cargoTeleporter, Write), config.GridId, config.Grid);
+            gridFound = grid != null;
+            if (grid == null) return null;
+
+            // The teleporter's owner must have access to the target, the same as in the terminal's remote access.
+            return GridNetwork.FindBlock(grid, config.BlockId, config.Block,
+                x => x.EntityId != _cargoTeleporter.EntityId && OwnershipUtils.CanAccess(_cargoTeleporter, x));
+        }
+
+        private static string Describe(IMyInventory inventory)
+        {
+            return inventory.IsFull ? "Full" : inventory.Empty() ? "Empty" : "Some";
+        }
+
+        private void SetStatus(string headline, TeleporterConfig config, Check grid, Check block, string inventories = "")
+        {
+            var gridLabel = UsesOwnGrid(config) ? "(This grid)" : config.Grid + Label(grid, "connected", "NO CONNECTION");
+            var blockLabel = config.Block == "" ? "(none selected)" : config.Block + Label(block, "found", "NOT FOUND");
+
+            var sb = new StringBuilder();
+            sb.Append("Status: ").Append(headline);
+            sb.Append("\nMode: ").Append(config.Sending ? "Send to target" : "Pull from target");
+            sb.Append("\nGrid: ").Append(gridLabel);
+            sb.Append("\nBlock: ").Append(blockLabel);
+            if (inventories != "") sb.Append("\n\n").Append(inventories);
+            var status = sb.ToString();
+
+            // Only redraw the dropdowns when something they display changed; redrawing while the player has a
+            // dropdown open would close it.
+            var rangeState = (UsesOwnGrid(config) ? "own" : grid.ToString()) + "|" + block + "|" + config.Grid + "|" + config.Block;
+            if (rangeState != _rangeState)
+            {
+                _rangeState = rangeState;
+                TeleporterTerminalControls.Refresh(_cargoTeleporter);
+            }
+
+            if (status == _status) return;
+            _status = status;
+            Terminal.RefreshCustomInfo(); // refreshes the info panel live while the terminal is open
+        }
+
+        private static string Label(Check check, string yes, string no)
+        {
+            return check == Check.Yes ? " (" + yes + ")" : check == Check.No ? " (" + no + ")" : "";
+        }
+
         private void AppendingCustomInfo(IMyTerminalBlock block, StringBuilder sb)
         {
             sb.Clear();
             sb.Append(_status);
         }
 
-        private void CustomNameChange(IMyTerminalBlock block)
-        {
-            if (!ParseName()) return;
-            
-            if (_targetBlockName.Length < 2)
-            {
-                Write("Name too small");
-                UpdateStatus("Status: No filters\n\nPlease add [T:Block Name] or [F:Block Name].\nPlease add [G:Grid Name] if using antennas.");
-                return;
-            }
-        }
-
-        private void UpdateStatus(string status)
-        {
-            if (status == _status) return;
-            _status = status;
-            (_cargoTeleporter as IMyTerminalBlock).RefreshCustomInfo();
-        }
-
         private void Write(string v)
         {
             if (Config.enableDebug) Logging.WriteLine(_cargoTeleporter.CubeGrid.DisplayName + " - " + _cargoTeleporter.DisplayNameText + ": " + v);
-        }
-
-        private bool ParseName()
-        {
-            var displayName = _cargoTeleporter.DisplayNameText;
-            if (displayName == _oldName) return false;
-
-            //For ease of reading
-            const int NotFound = -1;
-            const char StartBracket = '[';
-            const char StopBracket = ']';
-            const char ModeDelimiter = ':';
-            const char ToMode = 'T';
-            const char ToModeLower = 't';
-            const char FromMode = 'F';
-            const char FromModeLower = 'f';
-            const char GlobalMode = 'G';
-            const char GlobalModeLower = 'g';
-
-            _targetBlockName = "";
-            _targetGridName = "";
-
-            var workingIndex = 0;
-            while (true)
-            {
-                if (workingIndex >= displayName.Length)
-                {
-                    Write("Parsing Name - End Of String");
-                    break;
-                }
-
-                var start = displayName.IndexOf(StartBracket, workingIndex);
-                if (start == NotFound)
-                {
-                    Write("Parsing Name - '[' Not Found");
-                    break;
-                }
-
-                var stop = displayName.IndexOf(StopBracket, start);
-                if (stop == NotFound)
-                {
-                    Write("Parsing Name - Closing ']' Not Found");
-                    break;
-                }
-                var delimiter = displayName.IndexOf(ModeDelimiter, start, stop - start);
-                if (delimiter == NotFound)
-                {
-                    workingIndex = stop + 1; //We jump to stop instead of start because the delimiter does not exist; not because it is invalid
-                    Write("Parsing Name - Missing ':' in [] pair");
-                    continue;
-                }
-
-                //Trims [mode:name] to just mode and name
-                var modePart = displayName.Substring(start + 1, delimiter - start - 1);
-                var namePart = displayName.Substring(delimiter + 1, stop - delimiter - 1);
-
-                //Parses name
-                namePart = namePart.Trim();
-
-                //Parses mode
-                //First strip whitespace
-                modePart = modePart.Trim();
-
-                if (modePart.Length != 1)
-                {
-                    //Mode is invalid, advance start and resume search
-                    workingIndex = start + 1;
-                    Write($"Parsing Name - '{modePart}' is not 1 character.");
-                    continue;
-                }
-                var modeChar = modePart[0];
-                switch (modeChar)
-                {
-                    case ToMode:
-                    case ToModeLower:
-                        _targetBlockName = namePart;
-                        _sending = true;
-                        break;
-                    case FromMode:
-                    case FromModeLower:
-                        _targetBlockName = namePart;
-                        _sending = false;
-                        break;
-                    case GlobalMode:
-                    case GlobalModeLower:
-                        _targetGridName = namePart;
-                        break;
-                    default:
-                        //Mode is invalid char, advance start and resume search
-                        workingIndex = start + 1;
-                        Write($"Parsing Name - '{modePart}' is not a valid character.");
-                        continue;
-                }
-                workingIndex = stop + 1;
-
-                if (_targetBlockName != "" && _targetGridName != "") break;
-            }
-            Write("Parsed: " + _targetGridName + ", " + _targetBlockName + ", " + _sending);
-            _oldName = displayName;
-            return true;
-        }
-
-        private IMyEntity GetTarget(ref bool foundGrid)
-        {
-            Write("Looking for [" + _targetGridName + "] " + _targetBlockName);
-            
-            var gridsToProcess = new List<IMyCubeGrid>();
-            var gridsProcessed = new HashSet<IMyCubeGrid>();
-            IMyEntity target = null;
-            foundGrid = false;
-            
-            gridsToProcess.Add(_cargoTeleporter.CubeGrid);
-
-            while (target == null && gridsToProcess.Count > 0)
-            {
-                var processing = gridsToProcess.Pop();
-                if (gridsProcessed.Contains(processing)) continue;
-                Write("Processing Grid: \"" + processing.DisplayName + "\"");
-                
-                var gridBlocks = processing.GetFatBlocks<IMyCubeBlock>().ToArray();
-
-                if (processing.DisplayName == _targetGridName)
-                {
-                    try
-                    {
-                        target = gridBlocks.First(x => x?.DisplayNameText == _targetBlockName);
-                        foundGrid = true;
-                        break;
-                    }
-                    catch (InvalidOperationException e)
-                    {
-                        Write(e.ToString());
-                    }
-                }
-                
-                foreach (var antenna in gridBlocks.Where(x => x is IMyRadioAntenna && OwnershipUtils.IsSameFactionOrOwner(processing, x)).Cast<IMyRadioAntenna>().Where(x => x.Enabled && x.IsFunctional && x.IsBroadcasting))
-                {
-                    var sphere = new BoundingSphereD(antenna.GetPosition(), antenna.Radius);
-                    var toCheck = MyAPIGateway.Entities.GetEntitiesInSphere(ref sphere).Where(x => x is IMyCubeGrid).Cast<IMyCubeGrid>().Where(x => !gridsProcessed.Contains(x) && !gridsToProcess.Contains(x) && OwnershipUtils.IsSameFactionOrOwner(processing, x)).ToArray();
-                    if (toCheck.Length != 0) Write("Found grids to check: " + string.Join(", ", toCheck.Select(x => "\"" + x.DisplayName + "\"")));
-                    gridsToProcess.AddRange(toCheck);
-                }
-
-                foreach (var antenna in gridBlocks.Where(x => x is IMyLaserAntenna && OwnershipUtils.IsSameFactionOrOwner(processing, x)).Cast<IMyLaserAntenna>().Where(x => x.Status == MyLaserAntennaStatus.Connected))
-                {
-                    var sphere = new BoundingSphereD(antenna.TargetCoords, 1);
-                    var toCheck = MyAPIGateway.Entities.GetEntitiesInSphere(ref sphere).Where(x => x is IMyCubeGrid).Cast<IMyCubeGrid>().Where(x => !gridsProcessed.Contains(x) && !gridsToProcess.Contains(x) && OwnershipUtils.IsSameFactionOrOwner(processing, x)).ToArray();
-                    if (toCheck.Length != 0) Write("Found grids to check: " + string.Join(", ", toCheck.Select(x => "\"" + x.DisplayName + "\"")));
-                    gridsToProcess.AddRange(toCheck);
-                }
-
-                gridsProcessed.Add(processing);
-            }
-
-            return target;
         }
     }
 }

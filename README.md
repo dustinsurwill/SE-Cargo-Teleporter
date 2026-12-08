@@ -14,42 +14,81 @@ Small Ships : Uses Small ship varient of Large Sorter model. 500 kW Power Usage
 
 Note: Drain mode will dump to / pull from connected storage.
 
+Research: in worlds with research enabled the Cargo Teleporters are unlocked by the radio antenna (the same research that unlocks laser antennas).
+
 ## How to use
 
-### Teleport to Storage
+Open the Cargo Teleporter's terminal. Three dropdowns are added to the block's controls:
 
-Add [T:{Block Name}] to the name of the Teleporter. 
-ex "Cargo Teleporter [T:Small Cargo Container 2]"
+- **Teleport Direction** - *Send to target* pushes the Teleporter's inventory into the target. *Pull from target* pulls the target's inventory into the Teleporter.
+- **Target Grid** - *(This grid)*, or any grid connected to this one through your antenna network (see *Antenna connections* below).
+- **Target Block** - any block with an inventory on the selected grid.
 
-This will push the inventory of the Teleporter into "Small Cargo Container 2".
+If the target grid loses its connection (out of range, antenna off or unpowered) the selection is **kept** and labelled `(no connection)`; the teleporter simply waits until it is back.
 
-### Teleport from Storage
+### Antenna connections
 
-Add [F:{Block Name}] to the name of the Teleporter. 
-ex "Cargo Teleporter [F:Small Cargo Container 2]"
+Grids are connected through antennas you (or your faction) own, and connections can be chained through intermediate grids:
 
-This will pull the inventory of "Small Cargo Container 2" into the Teleporter.
+- **Radio antennas:** *both* grids need an antenna that is enabled, functional, **powered** and broadcasting, and each antenna must be within the other's range (i.e. the distance is at most the smaller of the two ranges). A grid with no antenna, a switched-off antenna or no power is not reachable, even when it is sitting right next to you.
+- **Laser antennas:** the link has to be *Connected* (the game only keeps a laser link up while both ends are working).
 
-### Teleport to / from a different grid
+### Status panel
 
-Add [G:{Grid Name}] to the name of the Teleporter. 
-ex "Cargo Teleporter [G:Static 7763] [T:Small Cargo Container 2]"
+The info panel on the right of the terminal updates live and shows what the teleporter is doing:
 
-This will push the inventory of the Teleporter into "Small Cargo Container 2" on the grid named "Static 7763" if they are connected via an antenna network.
+```
+Status: Teleporting            (or: Off / No target / Idle / Blocked - target inventory is full /
+Mode: Send to target                 Waiting - no connection to the target grid / Target block not found ...)
+Grid: Station 1 (connected)
+Block: Cargo 1 (found)
 
-Antenna signal relaying (aka using the chain of antennas you own), you can now use chains/networks of antennas to find specific targets.
+Teleporter inventory: Some
+Target inventory: Empty
+```
 
+### Where the settings are stored
+
+The selection is saved in the block's **Custom Data**:
+
+```
+[CargoTeleporter]
+Mode=Send
+Grid=Station 1
+GridId=123456789
+Block=Cargo 1
+BlockId=987654321
+```
+
+`Mode` is `Send` or `Pull`, an empty `Grid` means the Teleporter's own grid. You can edit it by hand; anything else you keep in Custom Data is left alone.
+
+### Renaming targets
+
+The teleporter links to its target grid and block by **id**, not by name, so renaming either one doesn't break the link. The stored names are refreshed whenever the target is found (and are what the dropdown shows while the grid has no connection). Two blocks with the same name are told apart too. If an id isn't known yet (e.g. you typed a name tag, or edited the names by hand) the teleporter falls back to the name and fills the ids in once it finds the target.
+
+### Old name tags still work
+
+Older versions stored the settings in the block's name. Tags written in the name are picked up, moved into the settings above and **removed from the name**:
+
+- `[T:{Block Name}]` - send to that block. ex "Cargo Teleporter [T:Small Cargo Container 2]"
+- `[F:{Block Name}]` - pull from that block.
+- `[G:{Grid Name}]` - on that grid. ex "Cargo Teleporter [G:Static 7763] [T:Small Cargo Container 2]"
+
+The tag letters are case insensitive and spaces around the letter and name are ignored.
 
 ### Note
 
-The Teleporter and destination blocks must be owned by the same person or the same faction. 'Nobody' is a valid choice as well.
+Access follows the terminal's remote access: the Teleporter's owner needs access to the antennas used and to the target block, i.e. blocks they own, blocks shared with their faction (or with everyone) and unowned blocks. Blocks of other players, including other players without a faction, are never reachable. An unowned ('Nobody') Teleporter only reaches unowned blocks.
 
-The Mode (T/F/G) is case insensitive. 
-ex Both "[T:Small Cargo Container 2]" and "[t:Small Cargo Container 2]" will push the inventory of the Teleporter into "Small Cargo Container 2".
+## Development
 
-Leading and trailing spaces are ignored. 
-ex "[ T :Small Cargo Container 2]", "[T: Small Cargo Container 2 ]", "[ T : Small Cargo Container 2 ]" are all equivalent to "[T:Small Cargo Container 2]"
+The mod is compiled by the game itself from `Data/Scripts`; the `.csproj` is only for the IDE. To test locally, copy the mod into the game's local `Mods` folder without editor/build leftovers:
 
+```
+tools/deploy-local.sh        # add -n for a dry run; set SE_MODS_DIR to override the detected folder
+```
+
+The script picks the Mods folder of the way the game was last started (native Linux / Pulsar uses `~/.config/SpaceEngineers/Mods`, Proton uses the Steam prefix). Then enable the local mod `CargoTeleporter` in the game's mod menu. The same clean folder is what to publish from the game's mod menu (Publish / update), so `.idea`, `.vs`, `bin`, `obj`, `.sln` and `.csproj` don't end up in the workshop item.
 
 ## Credits
 
