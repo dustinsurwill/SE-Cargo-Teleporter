@@ -1,35 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Definitions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <!-- Research tree: both teleporters are unlocked by the radio antenna group (13), the same group that unlocks
+       laser antennas. Only used in worlds with research enabled. -->
   <ResearchBlocks>
     <ResearchBlock xsi:type="ResearchBlock">
       <Id Type="MyObjectBuilder_ConveyorSorter" Subtype="LargeBlockSmallSorterTeleport" />
       <UnlockedByGroups>
         <GroupSubtype>13</GroupSubtype>
-        <GroupSubtype>TeleUnlock</GroupSubtype>
       </UnlockedByGroups>
     </ResearchBlock>
     <ResearchBlock xsi:type="ResearchBlock">
-      <Id Type="MyObjectBuilder_ConveyorSorter" Subtype="LargeBlockMediumSorterTeleport" />
+      <Id Type="MyObjectBuilder_ConveyorSorter" Subtype="SmallBlockMediumSorterTeleport" />
       <UnlockedByGroups>
         <GroupSubtype>13</GroupSubtype>
-        <GroupSubtype>TeleUnlock</GroupSubtype>
       </UnlockedByGroups>
     </ResearchBlock>
   </ResearchBlocks>
-  <ResearchGroups>
-    <ResearchGroup xsi:type="ResearchGroup">
-      <Id Type="MyObjectBuilder_ResearchGroupDefinition" Subtype="TeleUnlock" />
-      <Members>
-        <BlockId Type="MyObjectBuilder_Collector" Subtype="Collector" />
-        <BlockId Type="MyObjectBuilder_Collector" Subtype="CollectorSmall" />
-        <BlockId Type="MyObjectBuilder_ShipConnector" Subtype="Connector" />
-        <BlockId Type="MyObjectBuilder_ShipConnector" Subtype="ConnectorMedium" />
-        <BlockId Type="MyObjectBuilder_ConveyorSorter" Subtype="LargeBlockConveyorSorter" />
-        <BlockId Type="MyObjectBuilder_ConveyorSorter" Subtype="MediumBlockConveyorSorter" />
-        <BlockId Type="MyObjectBuilder_ConveyorSorter" Subtype="SmallBlockConveyorSorter" />
-      </Members>
-    </ResearchGroup>
-  </ResearchGroups>
   <CubeBlocks>
 	
 	<Definition xsi:type="MyObjectBuilder_ConveyorSorterDefinition">
