@@ -82,14 +82,20 @@ Access follows the terminal's remote access: the Teleporter's owner needs access
 
 ## Server settings
 
-Power use and transfer speed are server-wide settings. They are read **once when a world loads** (there is no in-game editing), from the file `CargoTeleporter.cfg` in the mod's local storage folder (`Storage/<mod folder>` inside the Space Engineers data folder). The file is created with the defaults the first time a world loads; edit it and reload the world to apply changes. Players on a server get the values from the server.
+Power use and transfer speed are server-wide settings. They are read **once when a world loads** (there is no in-game editing), from the file `CargoTeleporter.cfg` in the mod's local storage folder inside the Space Engineers data folder. The folder is named after the mod's script, so it differs between the workshop and a local copy:
+
+- workshop version: `Storage/2450039916.sbm_CargoTeleporter/CargoTeleporter.cfg`
+- local copy in a `Mods/CargoTeleporter` folder: `Storage/CargoTeleporter_CargoTeleporter/CargoTeleporter.cfg`
+
+(On Linux the data folder is `~/.config/SpaceEngineers`; on Windows `%AppData%\SpaceEngineers`.) The file is created with the defaults the first time a world loads, and rewritten with your values plus any settings an update added. Edit it and reload the world to apply changes. Players on a server get the values from the server. The same folder holds `CargoTeleport.log`, where the mod reports problems and which power values it applied.
 
 ```
 [CargoTeleporter]
 PowerLargeBlockMW=1      ; power use of the large grid block while transferring ("working"), in megawatts
 PowerSmallBlockMW=0.5    ; power use of the small grid block while transferring, in megawatts
-IdlePowerLargeBlockMW=1  ; power use while enabled but not transferring (nothing to move, target full,
-IdlePowerSmallBlockMW=0.5;   no target, no connection). Leave out to use the same as the working power.
+; IdlePowerLargeBlockMW=1   ; power use while enabled but not transferring (nothing to move, target full,
+; IdlePowerSmallBlockMW=0.5 ;   no target, no connection). Commented out = same as the working power;
+;                              remove the leading ; and change the number to set it.
 StacksPerCycle=1         ; item stacks moved per transfer cycle (1 - 100)
 CycleSeconds=1.67        ; seconds between cycles, rounded to whole steps of 100 game ticks (about 1.67 s)
 ```

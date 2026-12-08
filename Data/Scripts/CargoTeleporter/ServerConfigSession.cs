@@ -74,8 +74,19 @@ namespace CargoTeleporter
             {
                 if (MyAPIGateway.Utilities.FileExistsInLocalStorage(FileName, typeof(ServerConfigSession)))
                 {
+                    string text;
                     using (var reader = MyAPIGateway.Utilities.ReadFileInLocalStorage(FileName, typeof(ServerConfigSession)))
-                        return ServerConfig.Parse(reader.ReadToEnd());
+                        text = reader.ReadToEnd();
+
+                    var parsed = ServerConfig.Parse(text);
+                    if (ServerConfig.NeedsUpgrade(text))
+                    {
+                        // Written by an older version: add the new settings, keeping the values.
+                        using (var writer = MyAPIGateway.Utilities.WriteFileInLocalStorage(FileName, typeof(ServerConfigSession)))
+                            writer.Write(parsed.ToFileText());
+                    }
+
+                    return parsed;
                 }
 
                 // First run: write the defaults, with comments, so the server owner has something to edit.

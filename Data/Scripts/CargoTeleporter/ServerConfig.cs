@@ -126,15 +126,41 @@ namespace CargoTeleporter
             sb.Append("PowerLargeBlockMW=").Append(Format(PowerLargeMW)).Append('\n');
             sb.Append("PowerSmallBlockMW=").Append(Format(PowerSmallMW)).Append('\n');
             sb.Append("; Power use in megawatts while it is enabled but not transferring (nothing to move, target full,\n");
-            sb.Append("; no target or no connection). Leave out to use the same as the working power.\n");
-            sb.Append("IdlePowerLargeBlockMW=").Append(Format(EffectiveIdleLargeMW)).Append('\n');
-            sb.Append("IdlePowerSmallBlockMW=").Append(Format(EffectiveIdleSmallMW)).Append('\n');
+            sb.Append("; no target or no connection). While a line is commented out (starts with ;) it is the same as the\n");
+            sb.Append("; working power. Remove the ; and change the number to set it.\n");
+            sb.Append(IdlePowerLargeMW.HasValue ? "" : "; ").Append("IdlePowerLargeBlockMW=").Append(Format(EffectiveIdleLargeMW)).Append('\n');
+            sb.Append(IdlePowerSmallMW.HasValue ? "" : "; ").Append("IdlePowerSmallBlockMW=").Append(Format(EffectiveIdleSmallMW)).Append('\n');
             sb.Append("; How many item stacks are moved per transfer cycle (1 - 100).\n");
             sb.Append("StacksPerCycle=").Append(StacksPerCycle.ToString(CultureInfo.InvariantCulture)).Append('\n');
             sb.Append("; Seconds between transfer cycles. Rounded to a whole number of steps of 100 game ticks\n");
             sb.Append("; (about 1.67 s); the minimum is one step. Larger values make the teleporter slower.\n");
             sb.Append("CycleSeconds=").Append(Format(CycleSeconds));
             return sb.ToString();
+        }
+
+        private static readonly string[] KnownKeys =
+        {
+            "powerlargeblockmw", "powersmallblockmw", "idlepowerlargeblockmw", "idlepowersmallblockmw", "stackspercycle", "cycleseconds"
+        };
+
+        /// <summary>
+        /// True when an existing file does not mention one of the settings at all (not even commented out), e.g. because
+        /// it was created by an older version. The file is then rewritten with the same values plus the new keys.
+        /// </summary>
+        public static bool NeedsUpgrade(string text)
+        {
+            var present = new System.Collections.Generic.HashSet<string>();
+            foreach (var rawLine in (text ?? "").Split('\n'))
+            {
+                var line = rawLine.Trim().TrimStart(';', '#').Trim();
+                var equals = line.IndexOf('=');
+                if (equals > 0) present.Add(line.Substring(0, equals).Trim().ToLowerInvariant());
+            }
+
+            foreach (var key in KnownKeys)
+                if (!present.Contains(key)) return true;
+
+            return false;
         }
 
         private static float Clamp(float value, float min, float max)

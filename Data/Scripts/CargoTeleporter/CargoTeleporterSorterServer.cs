@@ -371,7 +371,11 @@ namespace CargoTeleporter
                 if (_cargoTeleporter == null || _cargoTeleporter.MarkedForClose) return;
 
                 var sink = _cargoTeleporter.Components.Get<MyResourceSinkComponentBase>();
-                if (sink == null) return;
+                if (sink == null)
+                {
+                    LogPower("no power sink found on " + _cargoTeleporter.DisplayNameText + "; power settings are not applied");
+                    return;
+                }
 
                 if (!_basePowerKnown)
                 {
@@ -383,7 +387,10 @@ namespace CargoTeleporter
                 var large = _cargoTeleporter.CubeGrid.GridSizeEnum == MyCubeSize.Large;
                 var working = large ? settings.PowerLargeMW : settings.PowerSmallMW;
                 var idle = large ? settings.EffectiveIdleLargeMW : settings.EffectiveIdleSmallMW;
-                if (!_powerOverridden && Math.Abs(working - _basePower) < 0.0001f && Math.Abs(idle - _basePower) < 0.0001f) return;
+                var unchanged = !_powerOverridden && Math.Abs(working - _basePower) < 0.0001f && Math.Abs(idle - _basePower) < 0.0001f;
+                LogPower(_cargoTeleporter.DisplayNameText + ": definition power " + _basePower + " MW, settings working " + working
+                             + " MW / idle " + idle + " MW -> " + (unchanged ? "definition left untouched" : "override applied"));
+                if (unchanged) return;
 
                 _workingPower = working;
                 _idlePower = idle;
@@ -397,6 +404,12 @@ namespace CargoTeleporter
             {
                 Logging.WriteLine(ex.ToString());
             }
+        }
+
+        // One line per call (rare: at world start and when the settings arrive) in the mod's log file.
+        private void LogPower(string message)
+        {
+            Logging.WriteLine("Power: " + message);
         }
 
         // Off: 0. Enabled and transferring: working power. Enabled otherwise: idle power.
