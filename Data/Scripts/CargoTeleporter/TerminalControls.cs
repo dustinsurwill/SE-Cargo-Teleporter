@@ -41,15 +41,23 @@ namespace CargoTeleporter
             public readonly List<IMyCubeGrid> Grids = new List<IMyCubeGrid>();
             public IMyCubeGrid SelectedGrid; // null when the saved grid is out of range
             public List<IMyCubeBlock> Blocks = new List<IMyCubeBlock>();
+            public IMyCubeBlock SelectedBlock; // null when nothing is selected or the saved block can't be found
         }
 
         public override void LoadData()
         {
             if (MyAPIGateway.Utilities == null || MyAPIGateway.Utilities.IsDedicated) return;
 
+            // Nothing is registered globally on conveyor sorters. The controls are created the first time a
+            // teleporter's terminal opens and are added to that block's control list only (see CustomControlGetter).
             MyAPIGateway.TerminalControls.CustomControlGetter += CustomControlGetter;
+        }
 
-            AddControl(MyAPIGateway.TerminalControls.CreateControl<IMyTerminalControlSeparator, IMyConveyorSorter>("CargoTeleporter_Separator"));
+        private static void CreateControls()
+        {
+            if (Controls.Count > 0) return;
+
+            Controls.Add(MyAPIGateway.TerminalControls.CreateControl<IMyTerminalControlSeparator, IMyConveyorSorter>("CargoTeleporter_Separator"));
 
             _direction = MyAPIGateway.TerminalControls.CreateControl<IMyTerminalControlCombobox, IMyConveyorSorter>("CargoTeleporter_Direction");
             _direction.Title = MyStringId.GetOrCompute("Teleport Direction");
@@ -66,7 +74,7 @@ namespace CargoTeleporter
                 config.Sending = key == Send;
                 Save(b, config);
             };
-            AddControl(_direction);
+            Controls.Add(_direction);
 
             _grid = MyAPIGateway.TerminalControls.CreateControl<IMyTerminalControlCombobox, IMyConveyorSorter>("CargoTeleporter_Grid");
             _grid.Title = MyStringId.GetOrCompute("Target Grid");
@@ -105,14 +113,19 @@ namespace CargoTeleporter
                     if (newGrid == null) return;
                 }
 
-                config.Grid = newGrid == b.CubeGrid ? "" : newGrid.DisplayName;
+                var own = newGrid == b.CubeGrid;
+                config.Grid = own ? "" : newGrid.DisplayName;
+                config.GridId = own ? 0 : newGrid.EntityId;
 
-                // Keep the block if the new grid also has one with that name; otherwise it can't mean anything there.
-                if (config.Block != "" && !GridNetwork.GetStorageBlocks(newGrid, b).Any(x => x.DisplayNameText == config.Block))
-                    config.Block = "";
+                // Keep the block if it (same id, or else same name) is also on the new grid; otherwise it can't mean anything there.
+                var kept = config.Block == "" && config.BlockId == 0
+                    ? null
+                    : GridNetwork.FindBlock(GridNetwork.GetStorageBlocks(newGrid, b), config.BlockId, config.Block, null);
+                config.BlockId = kept != null ? kept.EntityId : 0;
+                config.Block = kept != null ? kept.DisplayNameText : "";
                 Save(b, config);
             };
-            AddControl(_grid);
+            Controls.Add(_grid);
 
             _block = MyAPIGateway.TerminalControls.CreateControl<IMyTerminalControlCombobox, IMyConveyorSorter>("CargoTeleporter_Block");
             _block.Title = MyStringId.GetOrCompute("Target Block");
@@ -132,10 +145,10 @@ namespace CargoTeleporter
             _block.Getter = b =>
             {
                 var snap = GetSnapshot(b);
-                if (snap == null || snap.Config.Block == "") return NoBlock;
-                if (IsBlockUnavailable(snap)) return Unavailable;
+                if (snap == null || (snap.Config.Block == "" && snap.Config.BlockId == 0)) return NoBlock;
+                if (snap.SelectedBlock == null) return Unavailable;
 
-                return snap.Blocks.First(x => x.DisplayNameText == snap.Config.Block).EntityId;
+                return snap.SelectedBlock.EntityId;
             };
             _block.Setter = (b, key) =>
             {
@@ -148,17 +161,25 @@ namespace CargoTeleporter
                 if (key == NoBlock)
                 {
                     config.Block = "";
+                    config.BlockId = 0;
                 }
                 else
                 {
                     var block = snap.Blocks.FirstOrDefault(x => x.EntityId == key);
                     if (block == null) return;
                     config.Block = block.DisplayNameText;
+                    config.BlockId = block.EntityId;
                 }
 
                 Save(b, config);
             };
-            AddControl(_block);
+            Controls.Add(_block);
+
+            foreach (var control in Controls)
+            {
+                var combo = control as IMyTerminalControlCombobox;
+                if (combo != null) combo.SupportsMultipleBlocks = false;
+            }
         }
 
         protected override void UnloadData()
@@ -166,8 +187,6 @@ namespace CargoTeleporter
             if (MyAPIGateway.TerminalControls == null) return;
 
             MyAPIGateway.TerminalControls.CustomControlGetter -= CustomControlGetter;
-            foreach (var control in Controls)
-                MyAPIGateway.TerminalControls.RemoveControl<IMyConveyorSorter>(control);
             Controls.Clear();
             _direction = _grid = _block = null;
             _current = null;
@@ -190,10 +209,15 @@ namespace CargoTeleporter
             Redraw();
         }
 
-        // Tells us which teleporter the terminal is showing; the dropdown content callbacks are not given a block.
+        // Called whenever a terminal builds the control list for a block. For a teleporter we append our controls;
+        // this also tells us which teleporter is shown (the dropdown content callbacks are not given a block).
         private static void CustomControlGetter(IMyTerminalBlock block, List<IMyTerminalControl> controls)
         {
-            if (IsTeleporter(block)) _current = block;
+            if (!IsTeleporter(block)) return;
+
+            _current = block;
+            CreateControls();
+            controls.AddRange(Controls);
         }
 
         private static bool IsTeleporter(IMyTerminalBlock block)
@@ -203,16 +227,6 @@ namespace CargoTeleporter
             return TeleporterSubtypes.Contains(block.SlimBlock.BlockDefinition.Id.SubtypeName);
         }
 
-        private static void AddControl(IMyTerminalControl control)
-        {
-            control.Visible = IsTeleporter;
-            var combo = control as IMyTerminalControlCombobox;
-            if (combo != null) combo.SupportsMultipleBlocks = false;
-
-            MyAPIGateway.TerminalControls.AddControl<IMyConveyorSorter>(control);
-            Controls.Add(control);
-        }
-
         private static MyTerminalControlComboBoxItem Item(long key, string text)
         {
             return new MyTerminalControlComboBoxItem { Key = key, Value = MyStringId.GetOrCompute(text) };
@@ -220,7 +234,7 @@ namespace CargoTeleporter
 
         private static bool IsBlockUnavailable(Snapshot snap)
         {
-            return snap.Config.Block != "" && snap.Blocks.All(x => x.DisplayNameText != snap.Config.Block);
+            return (snap.Config.Block != "" || snap.Config.BlockId != 0) && snap.SelectedBlock == null;
         }
 
         private static void Save(IMyTerminalBlock teleporter, TeleporterConfig config)
@@ -251,12 +265,15 @@ namespace CargoTeleporter
             var snap = new Snapshot { TeleporterId = teleporter.EntityId, ConfigText = configText, Tick = tick, Config = TeleporterConfig.Read(configText) };
             snap.Grids.AddRange(GridNetwork.Enumerate(teleporter.CubeGrid));
 
-            var wantedGrid = snap.Config.Grid;
-            snap.SelectedGrid = wantedGrid == "" || wantedGrid == teleporter.CubeGrid.DisplayName
+            var config = snap.Config;
+            snap.SelectedGrid = GridNetwork.IsOwnGrid(config, teleporter.CubeGrid)
                 ? teleporter.CubeGrid
-                : snap.Grids.FirstOrDefault(x => x.DisplayName == wantedGrid);
+                : GridNetwork.FindGrid(snap.Grids, config.GridId, config.Grid);
             if (snap.SelectedGrid != null)
+            {
                 snap.Blocks = GridNetwork.GetStorageBlocks(snap.SelectedGrid, teleporter);
+                snap.SelectedBlock = GridNetwork.FindBlock(snap.Blocks, config.BlockId, config.Block, null);
+            }
 
             _snapshot = snap;
             return snap;

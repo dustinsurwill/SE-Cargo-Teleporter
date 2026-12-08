@@ -56,6 +56,50 @@ namespace CargoTeleporter
             }
         }
 
+        /// <summary>True when the config points at the teleporter's own grid (no grid selected, or that grid itself).</summary>
+        public static bool IsOwnGrid(TeleporterConfig config, IMyCubeGrid own)
+        {
+            return config.GridId != 0 ? config.GridId == own.EntityId : (config.Grid == "" || config.Grid == own.DisplayName);
+        }
+
+        /// <summary>Finds the configured grid among <paramref name="grids"/>: by id first, then by name. Stops early on an id match.</summary>
+        public static IMyCubeGrid FindGrid(IEnumerable<IMyCubeGrid> grids, long id, string name)
+        {
+            IMyCubeGrid byName = null;
+            foreach (var grid in grids)
+            {
+                if (id != 0 && grid.EntityId == id) return grid;
+                if (byName != null || string.IsNullOrEmpty(name) || grid.DisplayName != name) continue;
+
+                if (id == 0) return grid; // no id to wait for
+                byName = grid;            // keep looking in case the id turns up
+            }
+
+            return byName;
+        }
+
+        public static IMyCubeBlock FindBlock(IMyCubeGrid grid, long id, string name, Func<IMyCubeBlock, bool> allowed)
+        {
+            return FindBlock(grid.GetFatBlocks<IMyCubeBlock>(), id, name, allowed);
+        }
+
+        /// <summary>Finds the configured block: by id first, then by name.</summary>
+        public static IMyCubeBlock FindBlock(IEnumerable<IMyCubeBlock> blocks, long id, string name, Func<IMyCubeBlock, bool> allowed)
+        {
+            IMyCubeBlock byName = null;
+            foreach (var block in blocks)
+            {
+                if (block == null || (allowed != null && !allowed(block))) continue;
+                if (id != 0 && block.EntityId == id) return block;
+                if (byName != null || string.IsNullOrEmpty(name) || block.DisplayNameText != name) continue;
+
+                if (id == 0) return block;
+                byName = block;
+            }
+
+            return byName;
+        }
+
         /// <summary>
         /// Blocks with an inventory on <paramref name="grid"/> that the teleporter can target, sorted by name.
         /// </summary>

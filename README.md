@@ -46,10 +46,16 @@ The selection is saved in the block's **Custom Data**:
 [CargoTeleporter]
 Mode=Send
 Grid=Station 1
+GridId=123456789
 Block=Cargo 1
+BlockId=987654321
 ```
 
 `Mode` is `Send` or `Pull`, an empty `Grid` means the Teleporter's own grid. You can edit it by hand; anything else you keep in Custom Data is left alone.
+
+### Renaming targets
+
+The teleporter links to its target grid and block by **id**, not by name, so renaming either one doesn't break the link. The stored names are refreshed whenever the target is found (and are what the dropdown shows while the grid is out of range). Two blocks with the same name are told apart too. If an id isn't known yet (e.g. you typed a name tag, or edited the names by hand) the teleporter falls back to the name and fills the ids in once it finds the target.
 
 ### Old name tags still work
 

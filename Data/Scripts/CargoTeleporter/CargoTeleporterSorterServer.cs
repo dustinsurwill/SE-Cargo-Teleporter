@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -115,7 +115,8 @@ namespace CargoTeleporter
                 }
 
                 bool gridFound;
-                var targetBlock = FindTarget(config, out gridFound);
+                IMyCubeGrid targetGrid;
+                var targetBlock = FindTarget(config, out gridFound, out targetGrid);
                 var gridCheck = gridFound ? Check.Yes : Check.No;
 
                 if (!gridFound)
@@ -124,6 +125,9 @@ namespace CargoTeleporter
                     SetStatus("Waiting - target grid is out of range", config, gridCheck, Check.NotChecked);
                     return;
                 }
+
+                // Links are by id, so keep the stored names/ids current (follows renames).
+                Remember(config, targetGrid, targetBlock);
 
                 if (targetBlock == null)
                 {
@@ -208,33 +212,57 @@ namespace CargoTeleporter
 
         private bool UsesOwnGrid(TeleporterConfig config)
         {
-            return config.Grid == "" || config.Grid == _cargoTeleporter.CubeGrid.DisplayName;
+            return GridNetwork.IsOwnGrid(config, _cargoTeleporter.CubeGrid);
         }
 
-        private IMyEntity FindTarget(TeleporterConfig config, out bool gridFound)
+        /// <summary>
+        /// Updates the stored names/ids to what the target is called now. Always done in memory (so the status shows
+        /// current names); only the server writes it back to Custom Data.
+        /// </summary>
+        private void Remember(TeleporterConfig config, IMyCubeGrid grid, IMyEntity block)
         {
-            Write("Looking for [" + config.Grid + "] " + config.Block);
+            var own = grid.EntityId == _cargoTeleporter.CubeGrid.EntityId;
+            var gridId = own ? 0 : grid.EntityId;
+            var gridName = own ? "" : grid.DisplayName;
+            var target = block as IMyCubeBlock;
+            var blockId = target != null ? target.EntityId : config.BlockId;
+            var blockName = target != null ? target.DisplayNameText : config.Block;
 
-            if (UsesOwnGrid(config))
+            if (config.GridId == gridId && config.Grid == gridName && config.BlockId == blockId && config.Block == blockName) return;
+
+            config.GridId = gridId;
+            config.Grid = gridName;
+            config.BlockId = blockId;
+            config.Block = blockName;
+
+            if (MyAPIGateway.Multiplayer != null && !MyAPIGateway.Multiplayer.IsServer) return;
+
+            _importing = true;
+            try
             {
-                gridFound = true;
-                return _cargoTeleporter.CubeGrid.GetFatBlocks().FirstOrDefault(x =>
-                    x?.DisplayNameText == config.Block && OwnershipUtils.IsSameFactionOrOwner(_cargoTeleporter, x));
+                Terminal.CustomData = config.Write(Terminal.CustomData);
             }
-
-            gridFound = false;
-            foreach (var grid in GridNetwork.Enumerate(_cargoTeleporter.CubeGrid, Write))
+            finally
             {
-                if (grid.DisplayName != config.Grid) continue;
-
-                gridFound = true;
-                var target = grid.GetFatBlocks<IMyCubeBlock>().FirstOrDefault(x => x?.DisplayNameText == config.Block);
-                if (target != null) return target;
-
-                Write("Block \"" + config.Block + "\" not found on grid \"" + grid.DisplayName + "\"");
+                _importing = false;
             }
+        }
 
-            return null;
+        private IMyEntity FindTarget(TeleporterConfig config, out bool gridFound, out IMyCubeGrid grid)
+        {
+            Write("Looking for [" + config.Grid + " #" + config.GridId + "] " + config.Block + " #" + config.BlockId);
+
+            IMyCubeGrid own = _cargoTeleporter.CubeGrid;
+            grid = GridNetwork.IsOwnGrid(config, own)
+                ? own
+                : GridNetwork.FindGrid(GridNetwork.Enumerate(own, Write), config.GridId, config.Grid);
+            gridFound = grid != null;
+            if (grid == null) return null;
+
+            // Same-grid targets must be owned by the same owner/faction; other grids are only restricted at grid level.
+            var sameGrid = grid.EntityId == own.EntityId;
+            return GridNetwork.FindBlock(grid, config.BlockId, config.Block,
+                x => x.EntityId != _cargoTeleporter.EntityId && (!sameGrid || OwnershipUtils.IsSameFactionOrOwner(_cargoTeleporter, x)));
         }
 
         private static string Describe(IMyInventory inventory)

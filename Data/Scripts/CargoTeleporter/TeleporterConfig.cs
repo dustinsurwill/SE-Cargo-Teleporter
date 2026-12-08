@@ -22,10 +22,14 @@ namespace CargoTeleporter
 
         /// <summary>True: push this block's inventory into the target. False: pull the target's inventory in.</summary>
         public bool Sending = true;
-        /// <summary>Target grid name; empty means the teleporter's own grid.</summary>
+        /// <summary>Last known target grid name; empty means the teleporter's own grid.</summary>
         public string Grid = "";
-        /// <summary>Target block name; empty means nothing selected.</summary>
+        /// <summary>Entity id of the target grid (0 = unknown). Wins over <see cref="Grid"/> so renames don't break the link.</summary>
+        public long GridId;
+        /// <summary>Last known target block name; empty means nothing selected.</summary>
         public string Block = "";
+        /// <summary>Entity id of the target block (0 = unknown). Wins over <see cref="Block"/> so renames don't break the link.</summary>
+        public long BlockId;
 
         public static TeleporterConfig Read(string customData)
         {
@@ -58,8 +62,14 @@ namespace CargoTeleporter
                     case "grid":
                         config.Grid = value;
                         break;
+                    case "gridid":
+                        long.TryParse(value, out config.GridId);
+                        break;
                     case "block":
                         config.Block = value;
+                        break;
+                    case "blockid":
+                        long.TryParse(value, out config.BlockId);
                         break;
                 }
             }
@@ -93,7 +103,9 @@ namespace CargoTeleporter
             sb.Append('[').Append(SectionName).Append("]\n");
             sb.Append("Mode=").Append(Sending ? "Send" : "Pull").Append('\n');
             sb.Append("Grid=").Append(Grid ?? "").Append('\n');
+            if (GridId != 0) sb.Append("GridId=").Append(GridId).Append('\n');
             sb.Append("Block=").Append(Block ?? "");
+            if (BlockId != 0) sb.Append("\nBlockId=").Append(BlockId);
             return sb.ToString();
         }
 
@@ -104,9 +116,14 @@ namespace CargoTeleporter
             {
                 Sending = tags.Sending;
                 Block = tags.Block ?? "";
+                BlockId = 0; // typed by name: resolve by name, the id is filled in once the block is found
             }
 
-            if (tags.HasGrid) Grid = tags.Grid ?? "";
+            if (tags.HasGrid)
+            {
+                Grid = tags.Grid ?? "";
+                GridId = 0;
+            }
         }
 
         private static bool IsSectionHeader(string trimmedLine)
