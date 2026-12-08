@@ -155,6 +155,10 @@ namespace CargoTeleporter
                         : "Teleporting";
                 SetStatus(headline, config, gridCheck, Check.Yes, inventories);
 
+                // Only the server moves items. The logic runs on every machine that has the block loaded, and each
+                // client would otherwise send the same transfer request to the server.
+                if (MyAPIGateway.Multiplayer != null && !MyAPIGateway.Multiplayer.IsServer) return;
+
                 if (!targetInventory.IsFull && config.Sending)
                     targetInventory.TransferItemFrom(_inventory, 0, null, true, null, false);
                 else if (!targetInventory.Empty() && !_inventory.IsFull && !config.Sending)

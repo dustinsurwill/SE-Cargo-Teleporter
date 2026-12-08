@@ -14,6 +14,8 @@ Small Ships : Uses Small ship varient of Large Sorter model. 500 kW Power Usage
 
 Note: Drain mode will dump to / pull from connected storage.
 
+Research: in worlds with research enabled the Cargo Teleporters are unlocked by the radio antenna (the same research that unlocks laser antennas).
+
 ## How to use
 
 Open the Cargo Teleporter's terminal. Three dropdowns are added to the block's controls:

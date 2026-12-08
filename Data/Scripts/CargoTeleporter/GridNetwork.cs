@@ -22,6 +22,7 @@ namespace CargoTeleporter
         {
             var toProcess = new List<IMyCubeGrid> { start };
             var processed = new HashSet<IMyCubeGrid>();
+            var antennaCache = new Dictionary<IMyCubeGrid, IMyRadioAntenna[]>(); // working antennas per candidate grid
 
             while (toProcess.Count > 0)
             {
@@ -29,6 +30,7 @@ namespace CargoTeleporter
                 toProcess.RemoveAt(toProcess.Count - 1);
                 if (processed.Contains(processing)) continue;
 
+                processed.Add(processing); // before expanding, so the grid's own antennas don't queue it again
                 if (log != null) log("Processing Grid: \"" + processing.DisplayName + "\"");
                 yield return processing;
 
@@ -42,7 +44,7 @@ namespace CargoTeleporter
                 {
                     var from = antenna;
                     var sphere = new BoundingSphereD(antenna.GetPosition(), antenna.Radius);
-                    QueueGrids(processing, sphere, processed, toProcess, log, grid => HasAntennaInMutualRange(grid, from));
+                    QueueGrids(processing, sphere, processed, toProcess, log, grid => HasAntennaInMutualRange(grid, from, antennaCache));
                 }
 
                 foreach (var antenna in gridBlocks
@@ -54,8 +56,6 @@ namespace CargoTeleporter
                     var sphere = new BoundingSphereD(antenna.TargetCoords, 1);
                     QueueGrids(processing, sphere, processed, toProcess, log, null);
                 }
-
-                processed.Add(processing);
             }
         }
 
@@ -128,18 +128,21 @@ namespace CargoTeleporter
         /// True when <paramref name="grid"/> has a working antenna that is within range of <paramref name="from"/> and
         /// that also reaches <paramref name="from"/> back, i.e. the distance is within the smaller of the two radii.
         /// </summary>
-        private static bool HasAntennaInMutualRange(IMyCubeGrid grid, IMyRadioAntenna from)
+        private static bool HasAntennaInMutualRange(IMyCubeGrid grid, IMyRadioAntenna from, Dictionary<IMyCubeGrid, IMyRadioAntenna[]> cache)
         {
-            var origin = from.GetPosition();
-            return grid.GetFatBlocks<IMyCubeBlock>()
-                .OfType<IMyRadioAntenna>()
-                .Any(other =>
-                {
-                    if (!IsWorkingBroadcaster(other)) return false;
+            IMyRadioAntenna[] candidates;
+            if (!cache.TryGetValue(grid, out candidates))
+            {
+                candidates = grid.GetFatBlocks<IMyCubeBlock>().OfType<IMyRadioAntenna>().Where(IsWorkingBroadcaster).ToArray();
+                cache[grid] = candidates;
+            }
 
-                    var range = Math.Min(from.Radius, other.Radius);
-                    return Vector3D.DistanceSquared(origin, other.GetPosition()) <= (double) range * range;
-                });
+            var origin = from.GetPosition();
+            return candidates.Any(other =>
+            {
+                var range = Math.Min(from.Radius, other.Radius);
+                return Vector3D.DistanceSquared(origin, other.GetPosition()) <= (double) range * range;
+            });
         }
 
         private static void QueueGrids(IMyCubeGrid from, BoundingSphereD sphere, HashSet<IMyCubeGrid> processed,
