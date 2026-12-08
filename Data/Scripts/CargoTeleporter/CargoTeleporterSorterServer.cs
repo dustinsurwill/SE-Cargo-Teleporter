@@ -6,6 +6,7 @@ using Sandbox.Common.ObjectBuilders;
 using Sandbox.Game.Entities;
 using Sandbox.ModAPI;
 using Sandbox.ModAPI.Ingame;
+using VRage.Game;
 using VRage.Game.Components;
 using VRage.Game.ModAPI;
 using VRage.ModAPI;
@@ -32,6 +33,13 @@ namespace CargoTeleporter
         private TeleporterConfig _config = new TeleporterConfig();
         private string _rangeState = "";
         private bool _importing;
+        private int _stepsSinceTransfer;
+
+        private static readonly MyDefinitionId Electricity = MyDefinitionId.Parse("MyObjectBuilder_GasProperties/Electricity");
+        private bool _basePowerKnown;
+        private float _basePower;
+        private bool _powerOverridden;
+        private float _wantedPower;
 
         private IMyTerminalBlock Terminal { get { return (IMyTerminalBlock) _cargoTeleporter; } }
 
@@ -46,6 +54,13 @@ namespace CargoTeleporter
             Terminal.AppendingCustomInfo += AppendingCustomInfo;
             Terminal.CustomNameChanged += SettingsChanged;
             Terminal.CustomDataChanged += SettingsChanged;
+            ServerConfigSession.Changed += ApplyPower;
+        }
+
+        // The sink exists by the first frame; this also runs after the server settings were loaded (BeforeStart).
+        public override void UpdateOnceBeforeFrame()
+        {
+            ApplyPower();
         }
 
         public override MyObjectBuilder_EntityBase GetObjectBuilder(bool copy = false)
@@ -62,22 +77,25 @@ namespace CargoTeleporter
                 Terminal.CustomDataChanged -= SettingsChanged;
             }
 
+            ServerConfigSession.Changed -= ApplyPower;
+
             Logging.Close();
         }
 
         public override void UpdateBeforeSimulation100()
         {
-            Process();
+            Process(true);
         }
 
         // The name or the Custom Data changed: pick the change up now instead of waiting for the next 100th frame.
         private void SettingsChanged(IMyTerminalBlock block)
         {
             if (_importing) return;
-            Process();
+            Process(false);
         }
 
-        private void Process()
+        /// <param name="timerTick">True for the regular 100-tick update; only those count towards a transfer cycle.</param>
+        private void Process(bool timerTick)
         {
             if (_cargoTeleporter == null || _cargoTeleporter.MarkedForClose) return;
 
@@ -159,10 +177,25 @@ namespace CargoTeleporter
                 // client would otherwise send the same transfer request to the server.
                 if (MyAPIGateway.Multiplayer != null && !MyAPIGateway.Multiplayer.IsServer) return;
 
-                if (!targetInventory.IsFull && config.Sending)
-                    targetInventory.TransferItemFrom(_inventory, 0, null, true, null, false);
-                else if (!targetInventory.Empty() && !_inventory.IsFull && !config.Sending)
-                    _inventory.TransferItemFrom(targetInventory, 0, null, true, null, false);
+                // A transfer cycle is a whole number of regular updates (server setting).
+                if (!timerTick) return;
+                var settings = ServerConfigSession.Current;
+                if (++_stepsSinceTransfer < settings.CycleSteps) return;
+                _stepsSinceTransfer = 0;
+
+                for (var stack = 0; stack < settings.StacksPerCycle; stack++)
+                {
+                    if (config.Sending)
+                    {
+                        if (targetInventory.IsFull || _inventory.Empty()) break;
+                        if (!targetInventory.TransferItemFrom(_inventory, 0, null, true, null, false)) break;
+                    }
+                    else
+                    {
+                        if (targetInventory.Empty() || _inventory.IsFull) break;
+                        if (!_inventory.TransferItemFrom(targetInventory, 0, null, true, null, false)) break;
+                    }
+                }
             }
             catch (Exception ex)
             {
@@ -284,6 +317,7 @@ namespace CargoTeleporter
             sb.Append("\nGrid: ").Append(gridLabel);
             sb.Append("\nBlock: ").Append(blockLabel);
             if (inventories != "") sb.Append("\n\n").Append(inventories);
+            sb.Append("\n\n").Append(SettingsLine());
             var status = sb.ToString();
 
             // Only redraw the dropdowns when something they display changed; redrawing while the player has a
@@ -298,6 +332,57 @@ namespace CargoTeleporter
             if (status == _status) return;
             _status = status;
             Terminal.RefreshCustomInfo(); // refreshes the info panel live while the terminal is open
+        }
+
+        // "Speed: 1 stack / 1.7 s, Power: 1 MW" - what the server settings currently give this block.
+        private string SettingsLine()
+        {
+            var settings = ServerConfigSession.Current;
+            var seconds = Math.Round(settings.CycleSteps * ServerConfig.StepTicks / 60.0, 1);
+            var power = _powerOverridden ? _wantedPower : _basePowerKnown ? _basePower : 0f;
+            return "Speed: " + settings.StacksPerCycle + (settings.StacksPerCycle == 1 ? " stack / " : " stacks / ") + seconds + " s"
+                   + (_basePowerKnown || _powerOverridden ? "\nPower: " + Math.Round(power, 2) + " MW" : "");
+        }
+
+        /// <summary>
+        /// Applies the server's power setting to this block's power sink. Does nothing while the setting equals the
+        /// block definition's own power use, so default servers keep the game's untouched behaviour.
+        /// </summary>
+        private void ApplyPower()
+        {
+            try
+            {
+                if (_cargoTeleporter == null || _cargoTeleporter.MarkedForClose) return;
+
+                var sink = _cargoTeleporter.Components.Get<MyResourceSinkComponentBase>();
+                if (sink == null) return;
+
+                if (!_basePowerKnown)
+                {
+                    _basePower = sink.MaxRequiredInputByType(Electricity);
+                    _basePowerKnown = true;
+                }
+
+                var settings = ServerConfigSession.Current;
+                var wanted = _cargoTeleporter.CubeGrid.GridSizeEnum == MyCubeSize.Large ? settings.PowerLargeMW : settings.PowerSmallMW;
+                if (!_powerOverridden && Math.Abs(wanted - _basePower) < 0.0001f) return;
+
+                _wantedPower = wanted;
+                _powerOverridden = true;
+                sink.SetMaxRequiredInputByType(Electricity, wanted);
+                sink.SetRequiredInputFuncByType(Electricity, RequiredPower);
+                sink.SetRequiredInputByType(Electricity, RequiredPower());
+                _status = null; // so the next status refresh shows the new numbers
+            }
+            catch (Exception ex)
+            {
+                Logging.WriteLine(ex.ToString());
+            }
+        }
+
+        private float RequiredPower()
+        {
+            return ((IMyFunctionalBlock) _cargoTeleporter).Enabled && _cargoTeleporter.IsFunctional ? _wantedPower : 0f;
         }
 
         private static string Label(Check check, string yes, string no)

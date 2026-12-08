@@ -88,6 +88,8 @@
     <Compile Include="Logging.cs" />
     <Compile Include="NameParser.cs" />
     <Compile Include="OwnershipUtils.cs" />
+    <Compile Include="ServerConfig.cs" />
+    <Compile Include="ServerConfigSession.cs" />
     <Compile Include="TeleporterConfig.cs" />
     <Compile Include="TerminalControls.cs" />
   </ItemGroup>

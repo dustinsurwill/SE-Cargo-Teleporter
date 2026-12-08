@@ -80,6 +80,20 @@ The tag letters are case insensitive and spaces around the letter and name are i
 
 Access follows the terminal's remote access: the Teleporter's owner needs access to the antennas used and to the target block, i.e. blocks they own, blocks shared with their faction (or with everyone) and unowned blocks. Blocks of other players, including other players without a faction, are never reachable. An unowned ('Nobody') Teleporter only reaches unowned blocks.
 
+## Server settings
+
+Power use and transfer speed are server-wide settings. They are read **once when a world loads** (there is no in-game editing), from the file `CargoTeleporter.cfg` in the mod's local storage folder (`Storage/<mod folder>` inside the Space Engineers data folder). The file is created with the defaults the first time a world loads; edit it and reload the world to apply changes. Players on a server get the values from the server.
+
+```
+[CargoTeleporter]
+PowerLargeBlockMW=1      ; power use of the large grid block, in megawatts
+PowerSmallBlockMW=0.5    ; power use of the small grid block, in megawatts
+StacksPerCycle=1         ; item stacks moved per transfer cycle (1 - 100)
+CycleSeconds=1.67        ; seconds between cycles, rounded to whole steps of 100 game ticks (about 1.67 s)
+```
+
+The defaults are exactly the block definitions' behaviour, so nothing changes until the file is edited. A faster teleporter (more stacks, shorter cycle) or a slower, cheaper one (fewer stacks, longer cycle, less power) is just a different file. The status panel shows the speed and power the block currently has.
+
 ## Development
 
 The mod is compiled by the game itself from `Data/Scripts`; the `.csproj` is only for the IDE. To test locally, copy the mod into the game's local `Mods` folder without editor/build leftovers:
