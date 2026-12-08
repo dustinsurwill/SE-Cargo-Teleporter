@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      # The mod itself is compiled by the game (its DLLs are not available here); this tests the logic that has no
+      # game dependencies: name parsing, the Custom Data settings, and the server / client config files.
+      - name: Unit tests
+        run: dotnet test tests/CargoTeleporter.Tests --configuration Release --nologo
+
+      # Definitions are well-formed XML, the csproj lists every script, the changelog matches the mod version.
+      - name: Repository checks
+        run: python3 -I tools/check-repo.py
