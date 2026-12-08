@@ -58,6 +58,7 @@
       <ResourceSinkGroup>Utility</ResourceSinkGroup>
       <PowerInput>1</PowerInput>
       <BuildTimeSeconds>45</BuildTimeSeconds>
+      <PCU>100</PCU>
       <InventorySize>
         <X>2.5</X>
         <Y>2.5</Y>
@@ -102,6 +103,7 @@
       <ResourceSinkGroup>Utility</ResourceSinkGroup>
       <PowerInput>0.5</PowerInput>
       <BuildTimeSeconds>25</BuildTimeSeconds>
+      <PCU>100</PCU>
       <InventorySize>
         <X>1.5</X>
         <Y>1.5</Y>
