@@ -21,10 +21,26 @@ namespace CargoTeleporter
         public const int DefaultStacksPerCycle = 1;
         public const float DefaultCycleSeconds = 1.67f; // one step
 
-        /// <summary>Power use in megawatts of the Large grid teleporter while it is enabled.</summary>
+        /// <summary>Power use in megawatts of the Large grid teleporter while it is transferring ("working").</summary>
         public float PowerLargeMW = DefaultPowerLargeMW;
-        /// <summary>Power use in megawatts of the Small grid teleporter while it is enabled.</summary>
+        /// <summary>Power use in megawatts of the Small grid teleporter while it is transferring ("working").</summary>
         public float PowerSmallMW = DefaultPowerSmallMW;
+        /// <summary>Idle power of the Large grid teleporter; null = same as <see cref="PowerLargeMW"/>.</summary>
+        public float? IdlePowerLargeMW;
+        /// <summary>Idle power of the Small grid teleporter; null = same as <see cref="PowerSmallMW"/>.</summary>
+        public float? IdlePowerSmallMW;
+
+        /// <summary>Power use of the Large grid teleporter while enabled but not transferring.</summary>
+        public float EffectiveIdleLargeMW
+        {
+            get { return IdlePowerLargeMW ?? PowerLargeMW; }
+        }
+
+        /// <summary>Power use of the Small grid teleporter while enabled but not transferring.</summary>
+        public float EffectiveIdleSmallMW
+        {
+            get { return IdlePowerSmallMW ?? PowerSmallMW; }
+        }
         /// <summary>How many item stacks are moved per transfer cycle.</summary>
         public int StacksPerCycle = DefaultStacksPerCycle;
         /// <summary>Seconds between transfer cycles (rounded to a whole number of steps, see <see cref="CycleSteps"/>).</summary>
@@ -80,6 +96,12 @@ namespace CargoTeleporter
                     case "powersmallblockmw":
                         config.PowerSmallMW = Clamp(number, 0f, 1000f);
                         break;
+                    case "idlepowerlargeblockmw":
+                        config.IdlePowerLargeMW = Clamp(number, 0f, 1000f);
+                        break;
+                    case "idlepowersmallblockmw":
+                        config.IdlePowerSmallMW = Clamp(number, 0f, 1000f);
+                        break;
                     case "stackspercycle":
                         config.StacksPerCycle = (int) Clamp((float) Math.Round(number), 1f, 100f);
                         break;
@@ -100,9 +122,13 @@ namespace CargoTeleporter
             sb.Append("; Read once when a world loads: edit this file and reload the world to apply changes.\n");
             sb.Append("; The values below are the defaults.\n");
             sb.Append('[').Append(SectionName).Append("]\n");
-            sb.Append("; Power use in megawatts while the teleporter is enabled.\n");
+            sb.Append("; Power use in megawatts while the teleporter is transferring items (working).\n");
             sb.Append("PowerLargeBlockMW=").Append(Format(PowerLargeMW)).Append('\n');
             sb.Append("PowerSmallBlockMW=").Append(Format(PowerSmallMW)).Append('\n');
+            sb.Append("; Power use in megawatts while it is enabled but not transferring (nothing to move, target full,\n");
+            sb.Append("; no target or no connection). Leave out to use the same as the working power.\n");
+            sb.Append("IdlePowerLargeBlockMW=").Append(Format(EffectiveIdleLargeMW)).Append('\n');
+            sb.Append("IdlePowerSmallBlockMW=").Append(Format(EffectiveIdleSmallMW)).Append('\n');
             sb.Append("; How many item stacks are moved per transfer cycle (1 - 100).\n");
             sb.Append("StacksPerCycle=").Append(StacksPerCycle.ToString(CultureInfo.InvariantCulture)).Append('\n');
             sb.Append("; Seconds between transfer cycles. Rounded to a whole number of steps of 100 game ticks\n");

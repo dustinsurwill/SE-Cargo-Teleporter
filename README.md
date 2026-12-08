@@ -86,13 +86,15 @@ Power use and transfer speed are server-wide settings. They are read **once when
 
 ```
 [CargoTeleporter]
-PowerLargeBlockMW=1      ; power use of the large grid block, in megawatts
-PowerSmallBlockMW=0.5    ; power use of the small grid block, in megawatts
+PowerLargeBlockMW=1      ; power use of the large grid block while transferring ("working"), in megawatts
+PowerSmallBlockMW=0.5    ; power use of the small grid block while transferring, in megawatts
+IdlePowerLargeBlockMW=1  ; power use while enabled but not transferring (nothing to move, target full,
+IdlePowerSmallBlockMW=0.5;   no target, no connection). Leave out to use the same as the working power.
 StacksPerCycle=1         ; item stacks moved per transfer cycle (1 - 100)
 CycleSeconds=1.67        ; seconds between cycles, rounded to whole steps of 100 game ticks (about 1.67 s)
 ```
 
-The defaults are exactly the block definitions' behaviour, so nothing changes until the file is edited. A faster teleporter (more stacks, shorter cycle) or a slower, cheaper one (fewer stacks, longer cycle, less power) is just a different file. The status panel shows the speed and power the block currently has.
+A teleporter that is switched off uses no power. The defaults are exactly the block definitions' behaviour (idle = working), so nothing changes until the file is edited; for example `IdlePowerLargeBlockMW=0.2` makes an idle teleporter cheap and only a busy one expensive. A faster teleporter (more stacks, shorter cycle) or a slower, cheaper one (fewer stacks, longer cycle, less power) is just a different file. The status panel shows the speed and power the block currently has.
 
 ## Development
 

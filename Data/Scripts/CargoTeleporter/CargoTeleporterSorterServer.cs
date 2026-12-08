@@ -39,7 +39,9 @@ namespace CargoTeleporter
         private bool _basePowerKnown;
         private float _basePower;
         private bool _powerOverridden;
-        private float _wantedPower;
+        private float _workingPower;
+        private float _idlePower;
+        private bool _working; // true while a transfer is possible this update (status "Teleporting")
 
         private IMyTerminalBlock Terminal { get { return (IMyTerminalBlock) _cargoTeleporter; } }
 
@@ -96,6 +98,14 @@ namespace CargoTeleporter
 
         /// <param name="timerTick">True for the regular 100-tick update; only those count towards a transfer cycle.</param>
         private void Process(bool timerTick)
+        {
+            var wasWorking = _working;
+            _working = false;
+            ProcessCore(timerTick);
+            if (_working != wasWorking) PushPower();
+        }
+
+        private void ProcessCore(bool timerTick)
         {
             if (_cargoTeleporter == null || _cargoTeleporter.MarkedForClose) return;
 
@@ -171,6 +181,7 @@ namespace CargoTeleporter
                     headline = targetInventory.Empty() ? "Idle - target is empty"
                         : _inventory.IsFull ? "Blocked - teleporter inventory is full"
                         : "Teleporting";
+                _working = headline == "Teleporting";
                 SetStatus(headline, config, gridCheck, Check.Yes, inventories);
 
                 // Only the server moves items. The logic runs on every machine that has the block loaded, and each
@@ -339,9 +350,14 @@ namespace CargoTeleporter
         {
             var settings = ServerConfigSession.Current;
             var seconds = Math.Round(settings.CycleSteps * ServerConfig.StepTicks / 60.0, 1);
-            var power = _powerOverridden ? _wantedPower : _basePowerKnown ? _basePower : 0f;
-            return "Speed: " + settings.StacksPerCycle + (settings.StacksPerCycle == 1 ? " stack / " : " stacks / ") + seconds + " s"
-                   + (_basePowerKnown || _powerOverridden ? "\nPower: " + Math.Round(power, 2) + " MW" : "");
+            var speed = "Speed: " + settings.StacksPerCycle + (settings.StacksPerCycle == 1 ? " stack / " : " stacks / ") + seconds + " s";
+            if (!_basePowerKnown && !_powerOverridden) return speed;
+
+            var working = _powerOverridden ? _workingPower : _basePower;
+            var idle = _powerOverridden ? _idlePower : _basePower;
+            var current = _working ? working : idle;
+            return speed + "\nPower: " + Math.Round(current, 2) + " MW"
+                   + (Math.Abs(working - idle) > 0.0001f ? " (idle " + Math.Round(idle, 2) + " / working " + Math.Round(working, 2) + ")" : "");
         }
 
         /// <summary>
@@ -364,12 +380,15 @@ namespace CargoTeleporter
                 }
 
                 var settings = ServerConfigSession.Current;
-                var wanted = _cargoTeleporter.CubeGrid.GridSizeEnum == MyCubeSize.Large ? settings.PowerLargeMW : settings.PowerSmallMW;
-                if (!_powerOverridden && Math.Abs(wanted - _basePower) < 0.0001f) return;
+                var large = _cargoTeleporter.CubeGrid.GridSizeEnum == MyCubeSize.Large;
+                var working = large ? settings.PowerLargeMW : settings.PowerSmallMW;
+                var idle = large ? settings.EffectiveIdleLargeMW : settings.EffectiveIdleSmallMW;
+                if (!_powerOverridden && Math.Abs(working - _basePower) < 0.0001f && Math.Abs(idle - _basePower) < 0.0001f) return;
 
-                _wantedPower = wanted;
+                _workingPower = working;
+                _idlePower = idle;
                 _powerOverridden = true;
-                sink.SetMaxRequiredInputByType(Electricity, wanted);
+                sink.SetMaxRequiredInputByType(Electricity, Math.Max(working, idle));
                 sink.SetRequiredInputFuncByType(Electricity, RequiredPower);
                 sink.SetRequiredInputByType(Electricity, RequiredPower());
                 _status = null; // so the next status refresh shows the new numbers
@@ -380,9 +399,27 @@ namespace CargoTeleporter
             }
         }
 
+        // Off: 0. Enabled and transferring: working power. Enabled otherwise: idle power.
         private float RequiredPower()
         {
-            return ((IMyFunctionalBlock) _cargoTeleporter).Enabled && _cargoTeleporter.IsFunctional ? _wantedPower : 0f;
+            if (!((IMyFunctionalBlock) _cargoTeleporter).Enabled || !_cargoTeleporter.IsFunctional) return 0f;
+            return _working ? _workingPower : _idlePower;
+        }
+
+        // The working/idle state changed: tell the sink right away instead of waiting for it to poll.
+        private void PushPower()
+        {
+            if (!_powerOverridden) return;
+
+            try
+            {
+                var sink = _cargoTeleporter.Components.Get<MyResourceSinkComponentBase>();
+                if (sink != null) sink.SetRequiredInputByType(Electricity, RequiredPower());
+            }
+            catch (Exception ex)
+            {
+                Logging.WriteLine(ex.ToString());
+            }
         }
 
         private static string Label(Check check, string yes, string no)
