@@ -170,7 +170,12 @@ namespace CargoTeleporter
             };
             _block.Setter = (b, key) =>
             {
-                if (key < 0) return; // Unavailable, or a group header
+                if (key == Unavailable) return;
+                if (key < 0)
+                {
+                    Redraw(); // a group header was clicked: show the real selection again
+                    return;
+                }
 
                 var snap = GetSnapshot(b);
                 if (snap == null) return;
