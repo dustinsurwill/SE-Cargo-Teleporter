@@ -34,6 +34,15 @@ namespace CargoTeleporter
                 if (log != null) log("Processing Grid: \"" + processing.DisplayName + "\"");
                 yield return processing;
 
+                // Grids attached with rotors, pistons, hinges or suspensions (subgrids) belong to this grid: they are
+                // reachable without an antenna, and their antennas count too.
+                var attached = MyAPIGateway.GridGroups.GetGroup(processing, GridLinkTypeEnum.Mechanical);
+                if (attached != null)
+                {
+                    foreach (var subgrid in attached)
+                        if (!processed.Contains(subgrid) && !toProcess.Contains(subgrid)) toProcess.Add(subgrid);
+                }
+
                 var gridBlocks = processing.GetFatBlocks<IMyCubeBlock>().ToArray();
 
                 // Radio: both ends need a working antenna and must be in range of each other.
