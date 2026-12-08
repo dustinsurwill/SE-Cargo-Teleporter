@@ -34,6 +34,7 @@ namespace CargoTeleporter
         private string _rangeState = "";
         private bool _importing;
         private int _stepsSinceTransfer;
+        private readonly List<MyInventoryItemFilter> _filters = new List<MyInventoryItemFilter>();
 
         private static readonly MyDefinitionId Electricity = MyDefinitionId.Parse("MyObjectBuilder_GasProperties/Electricity");
         private bool _basePowerKnown;
@@ -179,17 +180,25 @@ namespace CargoTeleporter
                 }
 
                 var inventories = "Teleporter inventory: " + Describe(_inventory) + "\nTarget inventory: " + Describe(targetInventory);
+
+                // The block's own sorter filter decides which items may move.
+                bool filterActive, whitelist;
+                ReadFilter(out filterActive, out whitelist);
+                var filterText = filterActive ? (whitelist ? "\nFilter: only listed items" : "\nFilter: all but listed items") : "";
+
                 string headline;
                 if (config.Sending)
                     headline = _inventory.Empty() ? "Idle - teleporter is empty"
+                        : !HasAllowedItem(_inventory, filterActive, whitelist) ? "Idle - no items match the filter"
                         : targetInventory.IsFull ? "Blocked - target inventory is full"
                         : "Teleporting";
                 else
                     headline = targetInventory.Empty() ? "Idle - target is empty"
+                        : !HasAllowedItem(targetInventory, filterActive, whitelist) ? "Idle - no items match the filter"
                         : _inventory.IsFull ? "Blocked - teleporter inventory is full"
                         : "Teleporting";
                 _working = headline == "Teleporting";
-                SetStatus(headline, config, gridCheck, Check.Yes, inventories);
+                SetStatus(headline, config, gridCheck, Check.Yes, inventories + filterText);
 
                 // Only the server moves items. The logic runs on every machine that has the block loaded, and each
                 // client would otherwise send the same transfer request to the server.
@@ -206,12 +215,12 @@ namespace CargoTeleporter
                     if (config.Sending)
                     {
                         if (targetInventory.IsFull || _inventory.Empty()) break;
-                        if (!targetInventory.TransferItemFrom(_inventory, 0, null, true, null, false)) break;
+                        if (!MoveOneStack(_inventory, targetInventory, filterActive, whitelist)) break;
                     }
                     else
                     {
                         if (targetInventory.Empty() || _inventory.IsFull) break;
-                        if (!_inventory.TransferItemFrom(targetInventory, 0, null, true, null, false)) break;
+                        if (!MoveOneStack(targetInventory, _inventory, filterActive, whitelist)) break;
                     }
                 }
             }
@@ -317,6 +326,69 @@ namespace CargoTeleporter
             // The teleporter's owner must have access to the target, the same as in the terminal's remote access.
             return GridNetwork.FindBlock(grid, config.BlockId, config.Block,
                 x => x.EntityId != _cargoTeleporter.EntityId && OwnershipUtils.CanAccess(_cargoTeleporter, x));
+        }
+
+        /// <summary>
+        /// Reads the sorter filter of this block. The filter is only applied when "Drain all" is off and the list is not
+        /// empty; an empty list means "everything", as before filters were supported.
+        /// </summary>
+        private void ReadFilter(out bool active, out bool whitelist)
+        {
+            active = false;
+            whitelist = true;
+
+            var sorter = _cargoTeleporter as Sandbox.ModAPI.IMyConveyorSorter;
+            if (sorter == null || sorter.DrainAll) return;
+
+            _filters.Clear();
+            sorter.GetFilterList(_filters);
+            if (_filters.Count == 0) return;
+
+            active = true;
+            whitelist = sorter.Mode == MyConveyorSorterMode.Whitelist;
+        }
+
+        private bool IsAllowed(bool filterActive, bool whitelist, MyDefinitionId item)
+        {
+            if (!filterActive) return true;
+
+            var listed = false;
+            foreach (var filter in _filters)
+            {
+                if (filter.AllSubTypes ? filter.ItemId.TypeId == item.TypeId : filter.ItemId == item)
+                {
+                    listed = true;
+                    break;
+                }
+            }
+
+            return whitelist ? listed : !listed;
+        }
+
+        private bool HasAllowedItem(IMyInventory source, bool filterActive, bool whitelist)
+        {
+            if (!filterActive) return !source.Empty();
+
+            foreach (var item in source.GetItems())
+                if (IsAllowed(filterActive, whitelist, item.Content.GetId())) return true;
+
+            return false;
+        }
+
+        /// <summary>Moves the first stack in <paramref name="source"/> that the filter allows and that fits; false if none moved.</summary>
+        private bool MoveOneStack(IMyInventory source, IMyInventory destination, bool filterActive, bool whitelist)
+        {
+            var items = source.GetItems();
+            var tried = 0;
+            for (var i = 0; i < items.Count && tried < 20; i++)
+            {
+                if (!IsAllowed(filterActive, whitelist, items[i].Content.GetId())) continue;
+
+                tried++;
+                if (destination.TransferItemFrom(source, i, null, true, null, false)) return true;
+            }
+
+            return false;
         }
 
         // "Empty", "Some (74%)" or "Full (100%)". "Full" is the game's own verdict (volume, mass or item count), so it can
