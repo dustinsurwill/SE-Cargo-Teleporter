@@ -104,6 +104,28 @@ namespace CargoTeleporter
             _working = false;
             ProcessCore(timerTick);
             if (_working != wasWorking) PushPower();
+            UpdateGlow();
+        }
+
+        private static readonly Color WorkingGlow = new Color(0, 255, 0);
+        private static readonly Color IdleGlow = new Color(255, 170, 0);
+
+        // The game colours the model red while the block is off or unpowered and black when damaged. While it is enabled
+        // and powered we show green for working and amber for idle (re-applied every update, because the game repaints
+        // its own colours whenever the block's state changes).
+        private void UpdateGlow()
+        {
+            try
+            {
+                if (MyAPIGateway.Utilities != null && MyAPIGateway.Utilities.IsDedicated) return;
+                if (!((IMyFunctionalBlock) _cargoTeleporter).Enabled || !_cargoTeleporter.IsWorking) return;
+
+                ((IMyEntity) _cargoTeleporter).SetEmissiveParts("Emissive", _working ? WorkingGlow : IdleGlow, _working ? 1f : 0.6f);
+            }
+            catch (Exception ex)
+            {
+                Logging.WriteLine(ex.ToString());
+            }
         }
 
         private void ProcessCore(bool timerTick)

@@ -16,7 +16,7 @@ Note: Drain mode will dump to / pull from connected storage.
 
 The Cargo Teleporter is a conveyor sorter, so its **filter** works: with *Drain all* off and a whitelist or blacklist set, only the items the filter allows are moved, in both directions. *Drain all*, or an empty filter list, moves everything.
 
-It needs power: a teleporter without power (or damaged) does nothing, and the status says so. Its model uses the standard working / disabled / damaged glow.
+It needs power: a teleporter without power (or damaged) does nothing, and the status says so. Its model glows **green while it is transferring**, **amber while it is on but idle**, red when it is off or has no power, and dark when damaged.
 
 Research: in worlds with research enabled the Cargo Teleporters are unlocked by the radio antenna (the same research that unlocks laser antennas).
 
@@ -36,7 +36,7 @@ Grids are connected through antennas you (or your faction) own, and connections 
 
 - **Radio antennas:** *both* grids need an antenna that is enabled, functional, **powered** and broadcasting, and each antenna must be within the other's range (i.e. the distance is at most the smaller of the two ranges). A grid with no antenna, a switched-off antenna or no power is not reachable, even when it is sitting right next to you.
 - **Laser antennas:** the link has to be *Connected* (the game only keeps a laser link up while both ends are working).
-- **Subgrids:** grids attached with rotors, pistons, hinges or suspensions count as part of the grid; they are reachable without an antenna, and their antennas are used too.
+- **Subgrids:** grids attached with rotors, pistons, hinges or suspensions count as part of the grid: reachable without an antenna, and their antennas are used too. A grid and its subgrids are one *Target Grid* (only the parent is listed), and the *Target Block* list covers all of them; blocks on a subgrid are labelled `- on <subgrid>`. A receiving grid is reachable when any grid of it has a working antenna in range.
 
 ### Status panel
 
