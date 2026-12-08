@@ -1,58 +1,25 @@
-﻿using System.Collections.Generic;
-using System.Linq;
+﻿using Sandbox.ModAPI;
 using VRage.Game.ModAPI;
 
 namespace CargoTeleporter
 {
     public static class OwnershipUtils
     {
+        /// <summary>
+        /// True when the teleporter's owner may use <paramref name="other"/> (an antenna used as a relay, or a target block).
+        /// This is the game's own terminal access test, the one the terminal's remote access uses: the owner, players
+        /// the block is shared with (faction / "all" share mode) and unowned blocks. Blocks of other players, and of
+        /// players without a faction, are not accessible.
+        /// </summary>
+        public static bool CanAccess(IMyCubeBlock teleporter, IMyCubeBlock other)
+        {
+            if (teleporter == null || other == null) return false;
 
-        //Faction
-        public static string GetFaction(IMyCubeGrid grid)
-        {
-            var blocks = grid.GetFatBlocks<IMyCubeBlock>();
-            return !blocks.Any() ? "" : blocks.First().GetOwnerFactionTag();
-        }
+            var owner = teleporter.OwnerId;
+            if (owner == 0) return other.OwnerId == 0; // an unowned teleporter only reaches unowned blocks
 
-        public static bool IsSameFaction(IMyCubeBlock blockA, IMyCubeBlock blockB)
-        {
-            return blockA.GetOwnerFactionTag() == blockB.GetOwnerFactionTag();
-        }
-
-        public static bool IsSameFaction(IMyCubeGrid gridA, IMyCubeBlock blockB)
-        {
-            return GetFaction(gridA) == blockB.GetOwnerFactionTag();
-        }
-        
-        public static bool IsSameFaction(IMyCubeGrid gridA, IMyCubeGrid gridB)
-        {
-            return GetFaction(gridA) == GetFaction(gridB);
-        }
-
-        //Ownership
-        public static bool IsSameOwner(IMyCubeBlock blockA, IMyCubeBlock blockB)
-        {
-            return blockA.OwnerId == blockB.OwnerId;
-        }
-
-        public static bool IsSameOwner(long playerID, IMyCubeBlock blockB)
-        {
-            return playerID == blockB.OwnerId;
-        }
-
-        public static bool IsSameFactionOrOwner(IMyCubeBlock blockA, IMyCubeBlock blockB)
-        {
-            return IsSameOwner(blockA, blockB) || IsSameFaction(blockA, blockB);
-        }
-
-        internal static bool IsSameFactionOrOwner(IMyCubeGrid gridA, IMyCubeBlock blockB)
-        {
-            return IsSameFaction(gridA, blockB) || gridA.BigOwners.Any(x => IsSameOwner(x, blockB));
-        }
-        
-        internal static bool IsSameFactionOrOwner(IMyCubeGrid gridA, IMyCubeGrid gridB)
-        {
-            return IsSameFaction(gridA, gridB) || gridA.BigOwners.Any(x => gridB.BigOwners.Contains(x));
+            var terminalBlock = other as IMyTerminalBlock;
+            return terminalBlock != null && terminalBlock.HasPlayerAccess(owner);
         }
     }
 }

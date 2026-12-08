@@ -259,11 +259,11 @@ namespace CargoTeleporter
             var tick = MyAPIGateway.Session != null ? MyAPIGateway.Session.GameplayFrameCounter : 0;
             var configText = teleporter.CustomData ?? "";
             if (_snapshot != null && _snapshot.TeleporterId == teleporter.EntityId && _snapshot.ConfigText == configText
-                && tick - _snapshot.Tick < 30)
+                && tick - _snapshot.Tick < 30 && !_snapshot.Grids.Any(x => x.MarkedForClose))
                 return _snapshot;
 
             var snap = new Snapshot { TeleporterId = teleporter.EntityId, ConfigText = configText, Tick = tick, Config = TeleporterConfig.Read(configText) };
-            snap.Grids.AddRange(GridNetwork.Enumerate(teleporter.CubeGrid));
+            snap.Grids.AddRange(GridNetwork.Enumerate(teleporter));
 
             var config = snap.Config;
             snap.SelectedGrid = GridNetwork.IsOwnGrid(config, teleporter.CubeGrid)

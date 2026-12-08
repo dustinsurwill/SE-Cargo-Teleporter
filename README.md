@@ -78,7 +78,7 @@ The tag letters are case insensitive and spaces around the letter and name are i
 
 ### Note
 
-The Teleporter and destination blocks must be owned by the same person or the same faction. 'Nobody' is a valid choice as well.
+Access follows the terminal's remote access: the Teleporter's owner needs access to the antennas used and to the target block, i.e. blocks they own, blocks shared with their faction (or with everyone) and unowned blocks. Blocks of other players, including other players without a faction, are never reachable. An unowned ('Nobody') Teleporter only reaches unowned blocks.
 
 ## Development
 

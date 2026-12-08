@@ -18,9 +18,9 @@ namespace CargoTeleporter
         /// Neighbours of a grid are only looked up when the consumer asks for the next grid, so stopping
         /// early (e.g. once the target was found) avoids the antenna/sphere queries.
         /// </summary>
-        public static IEnumerable<IMyCubeGrid> Enumerate(IMyCubeGrid start, Action<string> log = null)
+        public static IEnumerable<IMyCubeGrid> Enumerate(IMyCubeBlock teleporter, Action<string> log = null)
         {
-            var toProcess = new List<IMyCubeGrid> { start };
+            var toProcess = new List<IMyCubeGrid> { teleporter.CubeGrid };
             var processed = new HashSet<IMyCubeGrid>();
             var antennaCache = new Dictionary<IMyCubeGrid, IMyRadioAntenna[]>(); // working antennas per candidate grid
 
@@ -38,23 +38,23 @@ namespace CargoTeleporter
 
                 // Radio: both ends need a working antenna and must be in range of each other.
                 foreach (var antenna in gridBlocks
-                             .Where(x => x is IMyRadioAntenna && OwnershipUtils.IsSameFactionOrOwner(processing, x))
+                             .Where(x => x is IMyRadioAntenna && OwnershipUtils.CanAccess(teleporter, x))
                              .Cast<IMyRadioAntenna>()
                              .Where(IsWorkingBroadcaster))
                 {
                     var from = antenna;
                     var sphere = new BoundingSphereD(antenna.GetPosition(), antenna.Radius);
-                    QueueGrids(processing, sphere, processed, toProcess, log, grid => HasAntennaInMutualRange(grid, from, antennaCache));
+                    QueueGrids(processing, sphere, processed, toProcess, log, grid => HasAntennaInMutualRange(grid, from, teleporter, antennaCache));
                 }
 
                 foreach (var antenna in gridBlocks
-                             .Where(x => x is IMyLaserAntenna && OwnershipUtils.IsSameFactionOrOwner(processing, x))
+                             .Where(x => x is IMyLaserAntenna && OwnershipUtils.CanAccess(teleporter, x))
                              .Cast<IMyLaserAntenna>()
                              .Where(x => x.IsWorking && x.Status == MyLaserAntennaStatus.Connected))
                 {
                     // The game only keeps a laser link Connected while both antennas are working.
                     var sphere = new BoundingSphereD(antenna.TargetCoords, 1);
-                    QueueGrids(processing, sphere, processed, toProcess, log, null);
+                    QueueGrids(processing, sphere, processed, toProcess, log, grid => HasConnectedLaser(grid, teleporter));
                 }
             }
         }
@@ -108,12 +108,9 @@ namespace CargoTeleporter
         /// </summary>
         public static List<IMyCubeBlock> GetStorageBlocks(IMyCubeGrid grid, IMyCubeBlock teleporter)
         {
-            // Same-grid targets must be owned by the same owner/faction (see the same-grid lookup in the
-            // logic component); targets on other grids are only restricted at grid level.
-            var sameGrid = grid == teleporter.CubeGrid;
             return grid.GetFatBlocks<IMyCubeBlock>()
-                .Where(x => x != null && x != teleporter && x.HasInventory
-                            && (!sameGrid || OwnershipUtils.IsSameFactionOrOwner(teleporter, x)))
+                .Where(x => x != null && x.EntityId != teleporter.EntityId && x.HasInventory
+                            && OwnershipUtils.CanAccess(teleporter, x))
                 .OrderBy(x => x.DisplayNameText, StringComparer.OrdinalIgnoreCase)
                 .ToList();
         }
@@ -128,7 +125,8 @@ namespace CargoTeleporter
         /// True when <paramref name="grid"/> has a working antenna that is within range of <paramref name="from"/> and
         /// that also reaches <paramref name="from"/> back, i.e. the distance is within the smaller of the two radii.
         /// </summary>
-        private static bool HasAntennaInMutualRange(IMyCubeGrid grid, IMyRadioAntenna from, Dictionary<IMyCubeGrid, IMyRadioAntenna[]> cache)
+        private static bool HasAntennaInMutualRange(IMyCubeGrid grid, IMyRadioAntenna from, IMyCubeBlock teleporter,
+            Dictionary<IMyCubeGrid, IMyRadioAntenna[]> cache)
         {
             IMyRadioAntenna[] candidates;
             if (!cache.TryGetValue(grid, out candidates))
@@ -140,8 +138,21 @@ namespace CargoTeleporter
             var origin = from.GetPosition();
             return candidates.Any(other =>
             {
+                if (!OwnershipUtils.CanAccess(teleporter, other as IMyCubeBlock)) return false;
+
                 var range = Math.Min(from.Radius, other.Radius);
                 return Vector3D.DistanceSquared(origin, other.GetPosition()) <= (double) range * range;
+            });
+        }
+
+        /// <summary>True when <paramref name="grid"/> has a working, connected laser antenna the teleporter's owner may use.</summary>
+        private static bool HasConnectedLaser(IMyCubeGrid grid, IMyCubeBlock teleporter)
+        {
+            return grid.GetFatBlocks<IMyCubeBlock>().Any(x =>
+            {
+                var laser = x as IMyLaserAntenna;
+                return laser != null && laser.IsWorking && laser.Status == MyLaserAntennaStatus.Connected
+                       && OwnershipUtils.CanAccess(teleporter, x);
             });
         }
 
@@ -151,7 +162,7 @@ namespace CargoTeleporter
             var found = MyAPIGateway.Entities.GetEntitiesInSphere(ref sphere)
                 .Where(x => x is IMyCubeGrid)
                 .Cast<IMyCubeGrid>()
-                .Where(x => !processed.Contains(x) && !toProcess.Contains(x) && OwnershipUtils.IsSameFactionOrOwner(from, x))
+                .Where(x => !processed.Contains(x) && !toProcess.Contains(x))
                 .Where(x => accept == null || accept(x))
                 .ToArray();
             if (found.Length == 0) return;

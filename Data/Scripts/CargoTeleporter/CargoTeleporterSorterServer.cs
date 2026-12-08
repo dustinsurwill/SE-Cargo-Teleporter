@@ -259,14 +259,13 @@ namespace CargoTeleporter
             IMyCubeGrid own = _cargoTeleporter.CubeGrid;
             grid = GridNetwork.IsOwnGrid(config, own)
                 ? own
-                : GridNetwork.FindGrid(GridNetwork.Enumerate(own, Write), config.GridId, config.Grid);
+                : GridNetwork.FindGrid(GridNetwork.Enumerate(_cargoTeleporter, Write), config.GridId, config.Grid);
             gridFound = grid != null;
             if (grid == null) return null;
 
-            // Same-grid targets must be owned by the same owner/faction; other grids are only restricted at grid level.
-            var sameGrid = grid.EntityId == own.EntityId;
+            // The teleporter's owner must have access to the target, the same as in the terminal's remote access.
             return GridNetwork.FindBlock(grid, config.BlockId, config.Block,
-                x => x.EntityId != _cargoTeleporter.EntityId && (!sameGrid || OwnershipUtils.IsSameFactionOrOwner(_cargoTeleporter, x)));
+                x => x.EntityId != _cargoTeleporter.EntityId && OwnershipUtils.CanAccess(_cargoTeleporter, x));
         }
 
         private static string Describe(IMyInventory inventory)
