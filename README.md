@@ -36,7 +36,7 @@ Grids are connected through antennas you (or your faction) own, and connections 
 
 - **Radio antennas:** *both* grids need an antenna that is enabled, functional, **powered** and broadcasting, and each antenna must be within the other's range (i.e. the distance is at most the smaller of the two ranges). A grid with no antenna, a switched-off antenna or no power is not reachable, even when it is sitting right next to you.
 - **Laser antennas:** the link has to be *Connected* (the game only keeps a laser link up while both ends are working).
-- **Subgrids:** grids attached with rotors, pistons, hinges or suspensions count as part of the grid: reachable without an antenna, and their antennas are used too. A grid and its subgrids are one *Target Grid* (only the parent is listed), and the *Target Block* list covers all of them; blocks on a subgrid are labelled `- on <subgrid>`. A receiving grid is reachable when any grid of it has a working antenna in range.
+- **Subgrids:** grids attached with rotors, pistons, hinges or suspensions count as part of the grid: reachable without an antenna, and their antennas are used too. A grid and its subgrids are one *Target Grid* (only the parent is listed), and the *Target Block* list covers all of them, grouped under a `-- <grid> --` header per grid when there is more than one, and the status panel says which subgrid the selected block is on. A receiving grid is reachable when any grid of it has a working antenna in range.
 
 ### Status panel
 

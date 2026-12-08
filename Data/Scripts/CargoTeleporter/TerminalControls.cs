@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Sandbox.ModAPI;
@@ -20,6 +21,7 @@ namespace CargoTeleporter
         private const long ThisGrid = 0;       // grid dropdown: the teleporter's own grid
         private const long NoBlock = 0;        // block dropdown: nothing selected
         private const long Unavailable = -1;   // grid/block dropdown: the saved selection can't be listed right now
+        private const long HeaderKey = -100;   // block dropdown: group headers use HeaderKey, HeaderKey - 1, ... (not selectable)
         private const long Send = 0, Pull = 1; // direction dropdown
 
         private static readonly string[] TeleporterSubtypes = { "LargeBlockSmallSorterTeleport", "SmallBlockMediumSorterTeleport" };
@@ -103,7 +105,7 @@ namespace CargoTeleporter
             };
             _grid.Setter = (b, key) =>
             {
-                if (key == Unavailable) return; // that's the current selection; nothing to change
+                if (key < 0) return; // Unavailable is the current selection; nothing to change
 
                 var snap = GetSnapshot(b);
                 if (snap == null) return;
@@ -139,11 +141,20 @@ namespace CargoTeleporter
                 if (snap == null) return;
 
                 content.Add(Item(NoBlock, "(None)"));
-                foreach (var block in snap.Blocks)
+
+                // When blocks come from more than one grid (a parent and its subgrids), group them under a header
+                // line per grid instead of lengthening every name. Headers are not selectable (negative keys).
+                var parentId = snap.SelectedGrid != null ? snap.SelectedGrid.EntityId : 0;
+                var groups = snap.Blocks
+                    .GroupBy(x => x.CubeGrid.EntityId)
+                    .OrderBy(x => x.Key == parentId ? 0 : 1)
+                    .ThenBy(x => x.First().CubeGrid.DisplayName, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                var header = HeaderKey;
+                foreach (var group in groups)
                 {
-                    // Blocks on a subgrid (rotor head, piston platform) say which one.
-                    var onSubgrid = snap.SelectedGrid != null && block.CubeGrid.EntityId != snap.SelectedGrid.EntityId;
-                    content.Add(Item(block.EntityId, block.DisplayNameText + (onSubgrid ? " - on " + block.CubeGrid.DisplayName : "")));
+                    if (groups.Count > 1) content.Add(Item(header--, "-- " + group.First().CubeGrid.DisplayName + " --"));
+                    foreach (var block in group) content.Add(Item(block.EntityId, block.DisplayNameText));
                 }
 
                 if (IsBlockUnavailable(snap))
@@ -159,7 +170,7 @@ namespace CargoTeleporter
             };
             _block.Setter = (b, key) =>
             {
-                if (key == Unavailable) return;
+                if (key < 0) return; // Unavailable, or a group header
 
                 var snap = GetSnapshot(b);
                 if (snap == null) return;

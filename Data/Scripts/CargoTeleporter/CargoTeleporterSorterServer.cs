@@ -34,6 +34,7 @@ namespace CargoTeleporter
         private string _rangeState = "";
         private bool _importing;
         private int _stepsSinceTransfer;
+        private string _targetSubgrid = ""; // name of the subgrid the target block is on; empty if on the parent grid
         private readonly List<MyInventoryItemFilter> _filters = new List<MyInventoryItemFilter>();
 
         private static readonly MyDefinitionId Electricity = MyDefinitionId.Parse("MyObjectBuilder_GasProperties/Electricity");
@@ -186,6 +187,8 @@ namespace CargoTeleporter
 
                 // Links are by id, so keep the stored names/ids current (follows renames).
                 Remember(config, targetGrid, targetBlock, ownGrid);
+                var targetCube = targetBlock as IMyCubeBlock;
+                _targetSubgrid = targetCube != null && targetCube.CubeGrid.EntityId != targetGrid.EntityId ? targetCube.CubeGrid.DisplayName : "";
 
                 if (targetBlock == null)
                 {
@@ -441,7 +444,8 @@ namespace CargoTeleporter
         private void SetStatus(string headline, TeleporterConfig config, Check grid, Check block, string inventories = "")
         {
             var gridLabel = UsesOwnGrid(config) ? "(This grid)" : config.Grid + Label(grid, "connected", "NO CONNECTION");
-            var blockLabel = config.Block == "" ? "(none selected)" : config.Block + Label(block, "found", "NOT FOUND");
+            var blockLabel = config.Block == "" ? "(none selected)"
+                : config.Block + Label(block, block == Check.Yes && _targetSubgrid != "" ? "found, on " + _targetSubgrid : "found", "NOT FOUND");
 
             var sb = new StringBuilder();
             sb.Append("Status: ").Append(headline);
