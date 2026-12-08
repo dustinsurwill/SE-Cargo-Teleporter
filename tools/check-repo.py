@@ -5,6 +5,8 @@
   2. CargoTeleporter.csproj lists exactly the .cs files in Data/Scripts/CargoTeleporter (the project is only for
      the IDE, but a stale list silently hides new files from it).
   3. The newest version in the README changelog matches <ModVersion> in metadata.mod.
+  4. steam-description.txt (the Steam BBCode copy of the README) fits Steam's 8000 character limit, has balanced
+     tags, no leftover Markdown, and the same newest version.
 
 Usage: python3 tools/check-repo.py   (exit code 1 when a check fails)
 """
@@ -53,11 +55,30 @@ elif not changelog:
 elif mod_version.group(1).strip() != changelog.group(1):
     errors.append("metadata.mod is version %s but the newest changelog entry is %s" % (mod_version.group(1).strip(), changelog.group(1)))
 
+# 4. the Steam description
+STEAM_LIMIT = 8000  # k_cchPublishedDocumentDescriptionMax
+steam = read("steam-description.txt")
+if len(steam) > STEAM_LIMIT:
+    errors.append("steam-description.txt is %d characters; Steam allows %d" % (len(steam), STEAM_LIMIT))
+for tag in ("h1", "h2", "h3", "b", "i", "u", "list", "code", "quote", "url"):
+    opened = len(re.findall(r"\[%s(?:=[^\]]*)?\]" % tag, steam))
+    closed = len(re.findall(r"\[/%s\]" % tag, steam))
+    if opened != closed:
+        errors.append("steam-description.txt has %d [%s] but %d [/%s]" % (opened, tag, closed, tag))
+for markdown, what in (("```", "a Markdown code fence"), ("**", "Markdown bold"), ("\n## ", "a Markdown heading"), ("\n# ", "a Markdown heading")):
+    if markdown in "\n" + steam:
+        errors.append("steam-description.txt contains %s; Steam needs BBCode" % what)
+steam_version = re.search(r"\[b\](\d+(?:\.\d+)+) \(\d{4}-\d{2}-\d{2}\)\[/b\]", steam)
+if not steam_version:
+    errors.append("steam-description.txt has no changelog entry like '[b]2.1 (2026-12-07)[/b]'")
+elif mod_version and mod_version.group(1).strip() != steam_version.group(1):
+    errors.append("metadata.mod is version %s but the newest Steam changelog entry is %s" % (mod_version.group(1).strip(), steam_version.group(1)))
+
 if errors:
     print("Repository checks failed:")
     for error in errors:
         print("  - " + error)
     sys.exit(1)
 
-print("Repository checks passed (%d definition files, %d scripts, version %s)." %
-      (len(glob.glob(path("Data", "*.sbc"))), len(on_disk), mod_version.group(1).strip()))
+print("Repository checks passed (%d definition files, %d scripts, version %s, Steam description %d/%d characters)." %
+      (len(glob.glob(path("Data", "*.sbc"))), len(on_disk), mod_version.group(1).strip(), len(steam), STEAM_LIMIT))

@@ -140,6 +140,10 @@ tools/deploy-local.sh        # add -n for a dry run; set SE_MODS_DIR to override
 
 The script picks the Mods folder of the way the game was last started (native Linux / Pulsar uses `~/.config/SpaceEngineers/Mods`, Proton uses the Steam prefix). Then enable the local mod `CargoTeleporter` in the game's mod menu. The same clean folder is what to publish from the game's mod menu (Publish / update), so `.idea`, `.vs`, `bin`, `obj`, `.sln` and `.csproj` don't end up in the workshop item.
 
+### Steam description
+
+`steam-description.txt` is the Steam (BBCode) version of this README, shortened to fit Steam's 8000 character limit; paste it into the workshop page's description box. When releasing, update its changelog together with this file's and `<ModVersion>` in `metadata.mod`; `tools/check-repo.py` checks that the versions match, that the tags are balanced, that no Markdown is left and that the size fits.
+
 ### Tests and checks
 
 The logic that has no game dependencies (name parsing, the Custom Data settings, the server and client config files) has unit tests in `tests/CargoTeleporter.Tests`; they compile the same source files the game uses:
