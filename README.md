@@ -14,6 +14,10 @@ Small Ships : Uses Small ship varient of Large Sorter model. 500 kW Power Usage
 
 Note: Drain mode will dump to / pull from connected storage.
 
+The Cargo Teleporter is a conveyor sorter, so its **filter** works: with *Drain all* off and a whitelist or blacklist set, only the items the filter allows are moved, in both directions. *Drain all*, or an empty filter list, moves everything.
+
+It needs power: a teleporter without power (or damaged) does nothing, and the status says so. Its model uses the standard working / disabled / damaged glow.
+
 Research: in worlds with research enabled the Cargo Teleporters are unlocked by the radio antenna (the same research that unlocks laser antennas).
 
 ## How to use
@@ -32,6 +36,7 @@ Grids are connected through antennas you (or your faction) own, and connections 
 
 - **Radio antennas:** *both* grids need an antenna that is enabled, functional, **powered** and broadcasting, and each antenna must be within the other's range (i.e. the distance is at most the smaller of the two ranges). A grid with no antenna, a switched-off antenna or no power is not reachable, even when it is sitting right next to you.
 - **Laser antennas:** the link has to be *Connected* (the game only keeps a laser link up while both ends are working).
+- **Subgrids:** grids attached with rotors, pistons, hinges or suspensions count as part of the grid; they are reachable without an antenna, and their antennas are used too.
 
 ### Status panel
 
@@ -43,9 +48,11 @@ Mode: Send to target                 Waiting - no connection to the target grid 
 Grid: Station 1 (connected)
 Block: Cargo 1 (found)
 
-Teleporter inventory: Some
+Teleporter inventory: Some (74%)
 Target inventory: Empty
 ```
+
+The percentages are the fill of the inventories by volume. "Full" is the game's own verdict, so it can show a little under 100% when the next stack doesn't fit.
 
 ### Where the settings are stored
 
