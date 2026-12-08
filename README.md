@@ -16,40 +16,64 @@ Note: Drain mode will dump to / pull from connected storage.
 
 ## How to use
 
-### Teleport to Storage
+Open the Cargo Teleporter's terminal. Three dropdowns are added to the block's controls:
 
-Add [T:{Block Name}] to the name of the Teleporter. 
-ex "Cargo Teleporter [T:Small Cargo Container 2]"
+- **Teleport Direction** - *Send to target* pushes the Teleporter's inventory into the target. *Pull from target* pulls the target's inventory into the Teleporter.
+- **Target Grid** - *(This grid)*, or any grid reachable through your antenna network (radio antennas in range, connected laser antennas, and chains of them).
+- **Target Block** - any block with an inventory on the selected grid.
 
-This will push the inventory of the Teleporter into "Small Cargo Container 2".
+If the target grid goes out of range (antenna off, ship moved away) the selection is **kept** and labelled `(out of range)`; the teleporter simply waits until it is back.
 
-### Teleport from Storage
+### Status panel
 
-Add [F:{Block Name}] to the name of the Teleporter. 
-ex "Cargo Teleporter [F:Small Cargo Container 2]"
+The info panel on the right of the terminal updates live and shows what the teleporter is doing:
 
-This will pull the inventory of "Small Cargo Container 2" into the Teleporter.
+```
+Status: Teleporting            (or: Off / No target / Idle / Blocked - target inventory is full /
+Mode: Send to target                 Waiting - target grid is out of range / Target block not found ...)
+Grid: Station 1 (in range)
+Block: Cargo 1 (found)
 
-### Teleport to / from a different grid
+Teleporter inventory: Some
+Target inventory: Empty
+```
 
-Add [G:{Grid Name}] to the name of the Teleporter. 
-ex "Cargo Teleporter [G:Static 7763] [T:Small Cargo Container 2]"
+### Where the settings are stored
 
-This will push the inventory of the Teleporter into "Small Cargo Container 2" on the grid named "Static 7763" if they are connected via an antenna network.
+The selection is saved in the block's **Custom Data**:
 
-Antenna signal relaying (aka using the chain of antennas you own), you can now use chains/networks of antennas to find specific targets.
+```
+[CargoTeleporter]
+Mode=Send
+Grid=Station 1
+Block=Cargo 1
+```
 
+`Mode` is `Send` or `Pull`, an empty `Grid` means the Teleporter's own grid. You can edit it by hand; anything else you keep in Custom Data is left alone.
+
+### Old name tags still work
+
+Older versions stored the settings in the block's name. Tags written in the name are picked up, moved into the settings above and **removed from the name**:
+
+- `[T:{Block Name}]` - send to that block. ex "Cargo Teleporter [T:Small Cargo Container 2]"
+- `[F:{Block Name}]` - pull from that block.
+- `[G:{Grid Name}]` - on that grid. ex "Cargo Teleporter [G:Static 7763] [T:Small Cargo Container 2]"
+
+The tag letters are case insensitive and spaces around the letter and name are ignored.
 
 ### Note
 
 The Teleporter and destination blocks must be owned by the same person or the same faction. 'Nobody' is a valid choice as well.
 
-The Mode (T/F/G) is case insensitive. 
-ex Both "[T:Small Cargo Container 2]" and "[t:Small Cargo Container 2]" will push the inventory of the Teleporter into "Small Cargo Container 2".
+## Development
 
-Leading and trailing spaces are ignored. 
-ex "[ T :Small Cargo Container 2]", "[T: Small Cargo Container 2 ]", "[ T : Small Cargo Container 2 ]" are all equivalent to "[T:Small Cargo Container 2]"
+The mod is compiled by the game itself from `Data/Scripts`; the `.csproj` is only for the IDE. To test locally, copy the mod into the game's local `Mods` folder without editor/build leftovers:
 
+```
+tools/deploy-local.sh        # add -n for a dry run
+```
+
+Then enable the local mod `CargoTeleporter` in the game's mod menu. The same clean folder is what to publish from the game's mod menu (Publish / update), so `.idea`, `.vs`, `bin`, `obj`, `.sln` and `.csproj` don't end up in the workshop item.
 
 ## Credits
 

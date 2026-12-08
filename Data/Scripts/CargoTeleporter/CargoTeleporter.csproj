@@ -84,8 +84,12 @@
   <ItemGroup>
     <Compile Include="CargoTeleporterSorterServer.cs" />
     <Compile Include="Config.cs" />
+    <Compile Include="GridNetwork.cs" />
     <Compile Include="Logging.cs" />
+    <Compile Include="NameParser.cs" />
     <Compile Include="OwnershipUtils.cs" />
+    <Compile Include="TeleporterConfig.cs" />
+    <Compile Include="TerminalControls.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
   <!-- To modify your build process, add your task inside one of the targets below and uncomment it. 
