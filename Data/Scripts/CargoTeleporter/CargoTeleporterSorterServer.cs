@@ -150,9 +150,9 @@ namespace CargoTeleporter
                     return;
                 }
 
-                bool gridFound;
+                bool gridFound, ownGrid;
                 IMyCubeGrid targetGrid;
-                var targetBlock = FindTarget(config, out gridFound, out targetGrid);
+                var targetBlock = FindTarget(config, out gridFound, out targetGrid, out ownGrid);
                 var gridCheck = gridFound ? Check.Yes : Check.No;
 
                 if (!gridFound)
@@ -163,7 +163,7 @@ namespace CargoTeleporter
                 }
 
                 // Links are by id, so keep the stored names/ids current (follows renames).
-                Remember(config, targetGrid, targetBlock);
+                Remember(config, targetGrid, targetBlock, ownGrid);
 
                 if (targetBlock == null)
                 {
@@ -283,9 +283,8 @@ namespace CargoTeleporter
         /// Updates the stored names/ids to what the target is called now. Always done in memory (so the status shows
         /// current names); only the server writes it back to Custom Data.
         /// </summary>
-        private void Remember(TeleporterConfig config, IMyCubeGrid grid, IMyEntity block)
+        private void Remember(TeleporterConfig config, IMyCubeGrid grid, IMyEntity block, bool own)
         {
-            var own = grid.EntityId == _cargoTeleporter.CubeGrid.EntityId;
             var gridId = own ? 0 : grid.EntityId;
             var gridName = own ? "" : grid.DisplayName;
             var target = block as IMyCubeBlock;
@@ -312,20 +311,48 @@ namespace CargoTeleporter
             }
         }
 
-        private IMyEntity FindTarget(TeleporterConfig config, out bool gridFound, out IMyCubeGrid grid)
+        /// <summary>
+        /// Finds the target block. The target "grid" is a grid together with everything attached to it with rotors,
+        /// pistons and hinges, so the block is searched in all of them. <paramref name="grid"/> is the parent grid.
+        /// </summary>
+        private IMyEntity FindTarget(TeleporterConfig config, out bool gridFound, out IMyCubeGrid grid, out bool ownGrid)
         {
             Write("Looking for [" + config.Grid + " #" + config.GridId + "] " + config.Block + " #" + config.BlockId);
 
             IMyCubeGrid own = _cargoTeleporter.CubeGrid;
-            grid = GridNetwork.IsOwnGrid(config, own)
-                ? own
-                : GridNetwork.FindGrid(GridNetwork.Enumerate(_cargoTeleporter, Write), config.GridId, config.Grid);
+            ownGrid = GridNetwork.IsOwnGrid(config, own);
+            if (ownGrid)
+            {
+                grid = GridNetwork.ParentOf(own);
+            }
+            else
+            {
+                var found = GridNetwork.FindGrid(GridNetwork.Enumerate(_cargoTeleporter, Write), config.GridId, config.Grid);
+                grid = found == null ? null : GridNetwork.ParentOf(found);
+            }
+
             gridFound = grid != null;
             if (grid == null) return null;
 
             // The teleporter's owner must have access to the target, the same as in the terminal's remote access.
-            return GridNetwork.FindBlock(grid, config.BlockId, config.Block,
+            return GridNetwork.FindBlockInGrids(GridNetwork.ClusterOf(grid), config.BlockId, config.Block,
                 x => x.EntityId != _cargoTeleporter.EntityId && OwnershipUtils.CanAccess(_cargoTeleporter, x));
+        }
+
+        /// <summary>Moves the first stack in <paramref name="source"/> that the filter allows and that fits; false if none moved.</summary>
+        private bool MoveOneStack(IMyInventory source, IMyInventory destination, bool filterActive, bool whitelist)
+        {
+            var items = source.GetItems();
+            var tried = 0;
+            for (var i = 0; i < items.Count && tried < 20; i++)
+            {
+                if (!IsAllowed(filterActive, whitelist, items[i].Content.GetId())) continue;
+
+                tried++;
+                if (destination.TransferItemFrom(source, i, null, true, null, false)) return true;
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -371,22 +398,6 @@ namespace CargoTeleporter
 
             foreach (var item in source.GetItems())
                 if (IsAllowed(filterActive, whitelist, item.Content.GetId())) return true;
-
-            return false;
-        }
-
-        /// <summary>Moves the first stack in <paramref name="source"/> that the filter allows and that fits; false if none moved.</summary>
-        private bool MoveOneStack(IMyInventory source, IMyInventory destination, bool filterActive, bool whitelist)
-        {
-            var items = source.GetItems();
-            var tried = 0;
-            for (var i = 0; i < items.Count && tried < 20; i++)
-            {
-                if (!IsAllowed(filterActive, whitelist, items[i].Content.GetId())) continue;
-
-                tried++;
-                if (destination.TransferItemFrom(source, i, null, true, null, false)) return true;
-            }
 
             return false;
         }
