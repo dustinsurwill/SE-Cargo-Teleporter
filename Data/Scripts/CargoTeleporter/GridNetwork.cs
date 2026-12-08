@@ -34,22 +34,25 @@ namespace CargoTeleporter
 
                 var gridBlocks = processing.GetFatBlocks<IMyCubeBlock>().ToArray();
 
+                // Radio: both ends need a working antenna and must be in range of each other.
                 foreach (var antenna in gridBlocks
                              .Where(x => x is IMyRadioAntenna && OwnershipUtils.IsSameFactionOrOwner(processing, x))
                              .Cast<IMyRadioAntenna>()
-                             .Where(x => x.Enabled && x.IsFunctional && x.IsBroadcasting))
+                             .Where(IsWorkingBroadcaster))
                 {
+                    var from = antenna;
                     var sphere = new BoundingSphereD(antenna.GetPosition(), antenna.Radius);
-                    QueueGrids(processing, sphere, processed, toProcess, log);
+                    QueueGrids(processing, sphere, processed, toProcess, log, grid => HasAntennaInMutualRange(grid, from));
                 }
 
                 foreach (var antenna in gridBlocks
                              .Where(x => x is IMyLaserAntenna && OwnershipUtils.IsSameFactionOrOwner(processing, x))
                              .Cast<IMyLaserAntenna>()
-                             .Where(x => x.Status == MyLaserAntennaStatus.Connected))
+                             .Where(x => x.IsWorking && x.Status == MyLaserAntennaStatus.Connected))
                 {
+                    // The game only keeps a laser link Connected while both antennas are working.
                     var sphere = new BoundingSphereD(antenna.TargetCoords, 1);
-                    QueueGrids(processing, sphere, processed, toProcess, log);
+                    QueueGrids(processing, sphere, processed, toProcess, log, null);
                 }
 
                 processed.Add(processing);
@@ -115,13 +118,38 @@ namespace CargoTeleporter
                 .ToList();
         }
 
+        // Enabled, functional, powered and transmitting.
+        private static bool IsWorkingBroadcaster(IMyRadioAntenna antenna)
+        {
+            return antenna.Enabled && antenna.IsFunctional && antenna.IsWorking && antenna.IsBroadcasting;
+        }
+
+        /// <summary>
+        /// True when <paramref name="grid"/> has a working antenna that is within range of <paramref name="from"/> and
+        /// that also reaches <paramref name="from"/> back, i.e. the distance is within the smaller of the two radii.
+        /// </summary>
+        private static bool HasAntennaInMutualRange(IMyCubeGrid grid, IMyRadioAntenna from)
+        {
+            var origin = from.GetPosition();
+            return grid.GetFatBlocks<IMyCubeBlock>()
+                .OfType<IMyRadioAntenna>()
+                .Any(other =>
+                {
+                    if (!IsWorkingBroadcaster(other)) return false;
+
+                    var range = Math.Min(from.Radius, other.Radius);
+                    return Vector3D.DistanceSquared(origin, other.GetPosition()) <= (double) range * range;
+                });
+        }
+
         private static void QueueGrids(IMyCubeGrid from, BoundingSphereD sphere, HashSet<IMyCubeGrid> processed,
-            List<IMyCubeGrid> toProcess, Action<string> log)
+            List<IMyCubeGrid> toProcess, Action<string> log, Func<IMyCubeGrid, bool> accept)
         {
             var found = MyAPIGateway.Entities.GetEntitiesInSphere(ref sphere)
                 .Where(x => x is IMyCubeGrid)
                 .Cast<IMyCubeGrid>()
                 .Where(x => !processed.Contains(x) && !toProcess.Contains(x) && OwnershipUtils.IsSameFactionOrOwner(from, x))
+                .Where(x => accept == null || accept(x))
                 .ToArray();
             if (found.Length == 0) return;
 

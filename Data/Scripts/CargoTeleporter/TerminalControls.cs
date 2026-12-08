@@ -12,7 +12,7 @@ namespace CargoTeleporter
     /// <summary>
     /// Adds "Teleport Direction", "Target Grid" and "Target Block" dropdowns to the Cargo Teleporter's terminal.
     /// The settings live in the block's Custom Data (see <see cref="TeleporterConfig"/>). A selection is never
-    /// cleared just because its grid or block is currently out of range; it stays selected and is labelled instead.
+    /// cleared just because its grid or block is currently not connected; it stays selected and is labelled instead.
     /// </summary>
     [MySessionComponentDescriptor(MyUpdateOrder.NoUpdate)]
     public class TeleporterTerminalControls : MySessionComponentBase
@@ -39,7 +39,7 @@ namespace CargoTeleporter
             public int Tick;
             public TeleporterConfig Config;
             public readonly List<IMyCubeGrid> Grids = new List<IMyCubeGrid>();
-            public IMyCubeGrid SelectedGrid; // null when the saved grid is out of range
+            public IMyCubeGrid SelectedGrid; // null when the saved grid is not connected
             public List<IMyCubeBlock> Blocks = new List<IMyCubeBlock>();
             public IMyCubeBlock SelectedBlock; // null when nothing is selected or the saved block can't be found
         }
@@ -78,7 +78,7 @@ namespace CargoTeleporter
 
             _grid = MyAPIGateway.TerminalControls.CreateControl<IMyTerminalControlCombobox, IMyConveyorSorter>("CargoTeleporter_Grid");
             _grid.Title = MyStringId.GetOrCompute("Target Grid");
-            _grid.Tooltip = MyStringId.GetOrCompute("This grid, or a grid reachable through your antenna network. The selection is kept while the grid is out of range.");
+            _grid.Tooltip = MyStringId.GetOrCompute("This grid, or a grid reachable through your antenna network. The selection is kept while the grid is not connected.");
             _grid.ComboBoxContent = content =>
             {
                 var snap = GetSnapshot(_current);
@@ -89,7 +89,7 @@ namespace CargoTeleporter
                     content.Add(Item(grid.EntityId, grid.DisplayName));
 
                 if (snap.SelectedGrid == null)
-                    content.Add(Item(Unavailable, snap.Config.Grid + " (out of range)"));
+                    content.Add(Item(Unavailable, snap.Config.Grid + " (no connection)"));
             };
             _grid.Getter = b =>
             {
@@ -129,7 +129,7 @@ namespace CargoTeleporter
 
             _block = MyAPIGateway.TerminalControls.CreateControl<IMyTerminalControlCombobox, IMyConveyorSorter>("CargoTeleporter_Block");
             _block.Title = MyStringId.GetOrCompute("Target Block");
-            _block.Tooltip = MyStringId.GetOrCompute("A block with an inventory on the selected grid. The selection is kept while its grid is out of range.");
+            _block.Tooltip = MyStringId.GetOrCompute("A block with an inventory on the selected grid. The selection is kept while its grid is not connected.");
             _block.ComboBoxContent = content =>
             {
                 var snap = GetSnapshot(_current);
@@ -140,7 +140,7 @@ namespace CargoTeleporter
                     content.Add(Item(block.EntityId, block.DisplayNameText));
 
                 if (IsBlockUnavailable(snap))
-                    content.Add(Item(Unavailable, snap.Config.Block + (snap.SelectedGrid == null ? " (grid out of range)" : " (not found)")));
+                    content.Add(Item(Unavailable, snap.Config.Block + (snap.SelectedGrid == null ? " (grid not connected)" : " (not found)")));
             };
             _block.Getter = b =>
             {

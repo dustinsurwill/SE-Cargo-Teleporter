@@ -122,7 +122,7 @@ namespace CargoTeleporter
                 if (!gridFound)
                 {
                     Write("Grid Not Found");
-                    SetStatus("Waiting - target grid is out of range", config, gridCheck, Check.NotChecked);
+                    SetStatus("Waiting - no connection to the target grid (out of range, or its antenna is off/unpowered)", config, gridCheck, Check.NotChecked);
                     return;
                 }
 
@@ -272,7 +272,7 @@ namespace CargoTeleporter
 
         private void SetStatus(string headline, TeleporterConfig config, Check grid, Check block, string inventories = "")
         {
-            var gridLabel = UsesOwnGrid(config) ? "(This grid)" : config.Grid + Label(grid, "in range", "OUT OF RANGE");
+            var gridLabel = UsesOwnGrid(config) ? "(This grid)" : config.Grid + Label(grid, "connected", "NO CONNECTION");
             var blockLabel = config.Block == "" ? "(none selected)" : config.Block + Label(block, "found", "NOT FOUND");
 
             var sb = new StringBuilder();

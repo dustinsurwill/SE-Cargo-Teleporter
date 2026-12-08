@@ -19,10 +19,17 @@ Note: Drain mode will dump to / pull from connected storage.
 Open the Cargo Teleporter's terminal. Three dropdowns are added to the block's controls:
 
 - **Teleport Direction** - *Send to target* pushes the Teleporter's inventory into the target. *Pull from target* pulls the target's inventory into the Teleporter.
-- **Target Grid** - *(This grid)*, or any grid reachable through your antenna network (radio antennas in range, connected laser antennas, and chains of them).
+- **Target Grid** - *(This grid)*, or any grid connected to this one through your antenna network (see *Antenna connections* below).
 - **Target Block** - any block with an inventory on the selected grid.
 
-If the target grid goes out of range (antenna off, ship moved away) the selection is **kept** and labelled `(out of range)`; the teleporter simply waits until it is back.
+If the target grid loses its connection (out of range, antenna off or unpowered) the selection is **kept** and labelled `(no connection)`; the teleporter simply waits until it is back.
+
+### Antenna connections
+
+Grids are connected through antennas you (or your faction) own, and connections can be chained through intermediate grids:
+
+- **Radio antennas:** *both* grids need an antenna that is enabled, functional, **powered** and broadcasting, and each antenna must be within the other's range (i.e. the distance is at most the smaller of the two ranges). A grid with no antenna, a switched-off antenna or no power is not reachable, even when it is sitting right next to you.
+- **Laser antennas:** the link has to be *Connected* (the game only keeps a laser link up while both ends are working).
 
 ### Status panel
 
@@ -30,8 +37,8 @@ The info panel on the right of the terminal updates live and shows what the tele
 
 ```
 Status: Teleporting            (or: Off / No target / Idle / Blocked - target inventory is full /
-Mode: Send to target                 Waiting - target grid is out of range / Target block not found ...)
-Grid: Station 1 (in range)
+Mode: Send to target                 Waiting - no connection to the target grid / Target block not found ...)
+Grid: Station 1 (connected)
 Block: Cargo 1 (found)
 
 Teleporter inventory: Some
@@ -55,7 +62,7 @@ BlockId=987654321
 
 ### Renaming targets
 
-The teleporter links to its target grid and block by **id**, not by name, so renaming either one doesn't break the link. The stored names are refreshed whenever the target is found (and are what the dropdown shows while the grid is out of range). Two blocks with the same name are told apart too. If an id isn't known yet (e.g. you typed a name tag, or edited the names by hand) the teleporter falls back to the name and fills the ids in once it finds the target.
+The teleporter links to its target grid and block by **id**, not by name, so renaming either one doesn't break the link. The stored names are refreshed whenever the target is found (and are what the dropdown shows while the grid has no connection). Two blocks with the same name are told apart too. If an id isn't known yet (e.g. you typed a name tag, or edited the names by hand) the teleporter falls back to the name and fills the ids in once it finds the target.
 
 ### Old name tags still work
 
