@@ -126,6 +126,13 @@ namespace CargoTeleporter
                     return;
                 }
 
+                // Enabled but without power (or damaged / still being built): nothing is transferred.
+                if (!_cargoTeleporter.IsWorking)
+                {
+                    SetStatus("Not working - no power, or the block is damaged", config, Check.NotChecked, Check.NotChecked);
+                    return;
+                }
+
                 if (config.Block == "")
                 {
                     SetStatus("No target - pick a Target Block in the terminal", config, Check.NotChecked, Check.NotChecked);
@@ -312,9 +319,18 @@ namespace CargoTeleporter
                 x => x.EntityId != _cargoTeleporter.EntityId && OwnershipUtils.CanAccess(_cargoTeleporter, x));
         }
 
+        // "Empty", "Some (74%)" or "Full (100%)". "Full" is the game's own verdict (volume, mass or item count), so it can
+        // show a little under 100% when the next stack simply doesn't fit.
         private static string Describe(IMyInventory inventory)
         {
-            return inventory.IsFull ? "Full" : inventory.Empty() ? "Empty" : "Some";
+            var label = inventory.IsFull ? "Full" : inventory.Empty() ? "Empty" : "Some";
+            if (inventory.Empty()) return label;
+
+            var max = (double) (float) inventory.MaxVolume;
+            if (max <= 0 || max > 1e9) return label; // unlimited volume: a percentage means nothing
+
+            var percent = (int) Math.Round(100.0 * (float) inventory.CurrentVolume / max);
+            return label + " (" + Math.Min(100, Math.Max(0, percent)) + "%)";
         }
 
         private void SetStatus(string headline, TeleporterConfig config, Check grid, Check block, string inventories = "")
