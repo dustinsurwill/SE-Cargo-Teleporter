@@ -3,7 +3,7 @@
 ## Changelog
 
 **2.1 (2026-12-07)**
-Server owners can set the power use (working and idle) and the transfer speed in a config file. Teleporters now need power, follow the block's sorter filter, show how full both inventories are, and glow green while transferring and amber while idle. A grid and the grids attached to it with rotors or pistons count as one target grid, and antennas on subgrids work. The server settings are read when a world loads.
+Server owners can set the power use (working and idle) and the transfer speed in a config file. Teleporters now need power, follow the block's sorter filter, show how full both inventories are, and glow green while transferring and amber while idle. A grid and the grids attached to it with rotors or pistons count as one target grid, and antennas on subgrids work. Each player can change the glow colors in a small settings file of their own.
 
 **2.0 (2026-12-07)**
 The target is now chosen with dropdowns in the terminal (direction, grid, block); tags typed in the name are converted automatically. Targets are linked by id, so renaming a grid or block no longer breaks the link. Radio links need a working, powered antenna at both ends, and access follows the terminal's remote access, so other players' blocks are never reachable. Both teleporters are unlocked after the radio antenna in the research tree and cost 100 PCU.
@@ -116,6 +116,19 @@ CycleSeconds=1.67        ; seconds between cycles, rounded to whole steps of 100
 ```
 
 A teleporter that is switched off uses no power. The defaults are exactly the block definitions' behaviour (idle = working), so nothing changes until the file is edited; for example `IdlePowerLargeBlockMW=0.2` makes an idle teleporter cheap and only a busy one expensive. A faster teleporter (more stacks, shorter cycle) or a slower, cheaper one (fewer stacks, longer cycle, less power) is just a different file. The status panel shows the speed and power the block currently has.
+
+## Player settings (glow colors)
+
+The glow colors are a setting of each player, not of the server: every player sees their own colors and nothing is synced. They are read once when a world loads from `CargoTeleporterClient.cfg`, in the same mod storage folder as the server file (see above), on the player's own computer. It is created with the defaults the first time a world loads; edit it and reload the world to apply changes.
+
+```
+[CargoTeleporter]
+CustomGlow=true              ; false = leave the glow to the game (green when on, red when off)
+WorkingGlowColor=#00FF00     ; while transferring; #RRGGBB or R,G,B
+IdleGlowColor=#FFAA00        ; while on but idle
+```
+
+Red (off or no power) and black (damaged) are always the game's own.
 
 ## Development
 

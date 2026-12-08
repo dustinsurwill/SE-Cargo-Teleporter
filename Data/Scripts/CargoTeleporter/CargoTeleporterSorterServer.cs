@@ -108,12 +108,9 @@ namespace CargoTeleporter
             UpdateGlow();
         }
 
-        private static readonly Color WorkingGlow = new Color(0, 255, 0);
-        private static readonly Color IdleGlow = new Color(255, 170, 0);
-
         // The game colours the model red while the block is off or unpowered and black when damaged. While it is enabled
-        // and powered we show green for working and amber for idle (re-applied every update, because the game repaints
-        // its own colours whenever the block's state changes).
+        // and powered we show the player's working / idle colours (client settings; green and amber by default),
+        // re-applied every update because the game repaints its own colours whenever the block's state changes.
         private void UpdateGlow()
         {
             try
@@ -121,7 +118,11 @@ namespace CargoTeleporter
                 if (MyAPIGateway.Utilities != null && MyAPIGateway.Utilities.IsDedicated) return;
                 if (!((IMyFunctionalBlock) _cargoTeleporter).Enabled || !_cargoTeleporter.IsWorking) return;
 
-                ((IMyEntity) _cargoTeleporter).SetEmissiveParts("Emissive", _working ? WorkingGlow : IdleGlow, _working ? 1f : 0.6f);
+                var settings = ClientConfigSession.Current;
+                if (!settings.CustomGlow) return;
+
+                var glow = _working ? settings.WorkingGlow : settings.IdleGlow;
+                ((IMyEntity) _cargoTeleporter).SetEmissiveParts("Emissive", new Color(glow.R, glow.G, glow.B), _working ? 1f : 0.6f);
             }
             catch (Exception ex)
             {
