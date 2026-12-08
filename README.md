@@ -1,5 +1,13 @@
 # Cargo Teleporter
 
+## Changelog
+
+**2.1 (2026-12-07)**
+Server owners can set the power use (working and idle) and the transfer speed in a config file. Teleporters now need power, follow the block's sorter filter, show how full both inventories are, and glow green while transferring and amber while idle. A grid and the grids attached to it with rotors or pistons count as one target grid, and antennas on subgrids work. The server settings are read when a world loads.
+
+**2.0 (2026-12-07)**
+The target is now chosen with dropdowns in the terminal (direction, grid, block); tags typed in the name are converted automatically. Targets are linked by id, so renaming a grid or block no longer breaks the link. Radio links need a working, powered antenna at both ends, and access follows the terminal's remote access, so other players' blocks are never reachable. Both teleporters are unlocked after the radio antenna in the research tree and cost 100 PCU.
+
 ## What is it?
 
 This block will teleport items to (or from) another storage container. I cannot model, so vanilla models have been used.
