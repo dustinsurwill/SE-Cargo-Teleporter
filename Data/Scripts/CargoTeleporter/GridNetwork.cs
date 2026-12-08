@@ -34,6 +34,15 @@ namespace CargoTeleporter
                 if (log != null) log("Processing Grid: \"" + processing.DisplayName + "\"");
                 yield return processing;
 
+                // Grids attached with rotors, pistons, hinges or suspensions (subgrids) belong to this grid: they are
+                // reachable without an antenna, and their antennas count too.
+                var attached = MyAPIGateway.GridGroups.GetGroup(processing, GridLinkTypeEnum.Mechanical);
+                if (attached != null)
+                {
+                    foreach (var subgrid in attached)
+                        if (!processed.Contains(subgrid) && !toProcess.Contains(subgrid)) toProcess.Add(subgrid);
+                }
+
                 var gridBlocks = processing.GetFatBlocks<IMyCubeBlock>().ToArray();
 
                 // Radio: both ends need a working antenna and must be in range of each other.
@@ -59,10 +68,55 @@ namespace CargoTeleporter
             }
         }
 
-        /// <summary>True when the config points at the teleporter's own grid (no grid selected, or that grid itself).</summary>
+        /// <summary>
+        /// The grid together with everything attached to it with rotors, pistons, hinges or suspensions (its subgrids).
+        /// For the player that is one "grid"; the first element is not necessarily the parent, see <see cref="ParentOf"/>.
+        /// </summary>
+        public static List<IMyCubeGrid> ClusterOf(IMyCubeGrid grid)
+        {
+            var group = MyAPIGateway.GridGroups.GetGroup(grid, GridLinkTypeEnum.Mechanical);
+            return group != null && group.Count > 0 ? group : new List<IMyCubeGrid> { grid };
+        }
+
+        /// <summary>The parent of an attached group: its biggest grid (by bounding box), the lowest id on a tie.</summary>
+        public static IMyCubeGrid ParentOf(IMyCubeGrid grid)
+        {
+            IMyCubeGrid best = null;
+            var bestVolume = -1.0;
+            foreach (var candidate in ClusterOf(grid))
+            {
+                var volume = candidate.LocalAABB.Volume();
+                if (best == null || volume > bestVolume || (volume == bestVolume && candidate.EntityId < best.EntityId))
+                {
+                    best = candidate;
+                    bestVolume = volume;
+                }
+            }
+
+            return best ?? grid;
+        }
+
+        /// <summary>Like <see cref="Enumerate"/> but one entry per attached group: only the parent grids.</summary>
+        public static IEnumerable<IMyCubeGrid> EnumerateParents(IMyCubeBlock teleporter, Action<string> log = null)
+        {
+            var seen = new HashSet<long>();
+            foreach (var grid in Enumerate(teleporter, log))
+            {
+                var parent = ParentOf(grid);
+                if (seen.Add(parent.EntityId)) yield return parent;
+            }
+        }
+
+        /// <summary>
+        /// True when the config points at the teleporter's own grid or one of its subgrids (no grid selected, or one
+        /// of the grids attached to the teleporter's grid).
+        /// </summary>
         public static bool IsOwnGrid(TeleporterConfig config, IMyCubeGrid own)
         {
-            return config.GridId != 0 ? config.GridId == own.EntityId : (config.Grid == "" || config.Grid == own.DisplayName);
+            var cluster = ClusterOf(own);
+            return config.GridId != 0
+                ? cluster.Any(x => x.EntityId == config.GridId)
+                : (config.Grid == "" || cluster.Any(x => x.DisplayName == config.Grid));
         }
 
         /// <summary>Finds the configured grid among <paramref name="grids"/>: by id first, then by name. Stops early on an id match.</summary>
@@ -81,9 +135,9 @@ namespace CargoTeleporter
             return byName;
         }
 
-        public static IMyCubeBlock FindBlock(IMyCubeGrid grid, long id, string name, Func<IMyCubeBlock, bool> allowed)
+        public static IMyCubeBlock FindBlockInGrids(IEnumerable<IMyCubeGrid> grids, long id, string name, Func<IMyCubeBlock, bool> allowed)
         {
-            return FindBlock(grid.GetFatBlocks<IMyCubeBlock>(), id, name, allowed);
+            return FindBlock(grids.SelectMany(x => x.GetFatBlocks<IMyCubeBlock>()), id, name, allowed);
         }
 
         /// <summary>Finds the configured block: by id first, then by name.</summary>
@@ -104,11 +158,12 @@ namespace CargoTeleporter
         }
 
         /// <summary>
-        /// Blocks with an inventory on <paramref name="grid"/> that the teleporter can target, sorted by name.
+        /// Blocks with an inventory on <paramref name="grids"/> (a grid and its subgrids) that the teleporter can target,
+        /// sorted by name.
         /// </summary>
-        public static List<IMyCubeBlock> GetStorageBlocks(IMyCubeGrid grid, IMyCubeBlock teleporter)
+        public static List<IMyCubeBlock> GetStorageBlocks(IEnumerable<IMyCubeGrid> grids, IMyCubeBlock teleporter)
         {
-            return grid.GetFatBlocks<IMyCubeBlock>()
+            return grids.SelectMany(x => x.GetFatBlocks<IMyCubeBlock>())
                 .Where(x => x != null && x.EntityId != teleporter.EntityId && x.HasInventory
                             && OwnershipUtils.CanAccess(teleporter, x))
                 .OrderBy(x => x.DisplayNameText, StringComparer.OrdinalIgnoreCase)
@@ -131,7 +186,9 @@ namespace CargoTeleporter
             IMyRadioAntenna[] candidates;
             if (!cache.TryGetValue(grid, out candidates))
             {
-                candidates = grid.GetFatBlocks<IMyCubeBlock>().OfType<IMyRadioAntenna>().Where(IsWorkingBroadcaster).ToArray();
+                // The receiving "grid" is the whole attached group: an antenna on any of its grids counts.
+                candidates = ClusterOf(grid).SelectMany(x => x.GetFatBlocks<IMyCubeBlock>()).OfType<IMyRadioAntenna>()
+                    .Where(IsWorkingBroadcaster).ToArray();
                 cache[grid] = candidates;
             }
 
@@ -148,7 +205,7 @@ namespace CargoTeleporter
         /// <summary>True when <paramref name="grid"/> has a working, connected laser antenna the teleporter's owner may use.</summary>
         private static bool HasConnectedLaser(IMyCubeGrid grid, IMyCubeBlock teleporter)
         {
-            return grid.GetFatBlocks<IMyCubeBlock>().Any(x =>
+            return ClusterOf(grid).SelectMany(g => g.GetFatBlocks<IMyCubeBlock>()).Any(x =>
             {
                 var laser = x as IMyLaserAntenna;
                 return laser != null && laser.IsWorking && laser.Status == MyLaserAntennaStatus.Connected

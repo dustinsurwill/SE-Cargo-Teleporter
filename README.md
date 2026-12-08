@@ -1,5 +1,13 @@
 # Cargo Teleporter
 
+## Changelog
+
+**2.1 (2026-12-07)**
+Server owners can set the power use (working and idle) and the transfer speed in a config file. Teleporters now need power, follow the block's sorter filter, show how full both inventories are, and glow green while transferring and amber while idle. A grid and the grids attached to it with rotors or pistons count as one target grid, and antennas on subgrids work. Each player can change the glow colors in a small settings file of their own.
+
+**2.0 (2026-12-07)**
+The target is now chosen with dropdowns in the terminal (direction, grid, block); tags typed in the name are converted automatically. Targets are linked by id, so renaming a grid or block no longer breaks the link. Radio links need a working, powered antenna at both ends, and access follows the terminal's remote access, so other players' blocks are never reachable. Both teleporters are unlocked after the radio antenna in the research tree and cost 100 PCU.
+
 ## What is it?
 
 This block will teleport items to (or from) another storage container. I cannot model, so vanilla models have been used.
@@ -13,6 +21,10 @@ Large Ships/Stations: Uses Large Sorter model. 1 MW Power Usage
 Small Ships : Uses Small ship varient of Large Sorter model. 500 kW Power Usage
 
 Note: Drain mode will dump to / pull from connected storage.
+
+The Cargo Teleporter is a conveyor sorter, so its **filter** works: with *Drain all* off and a whitelist or blacklist set, only the items the filter allows are moved, in both directions. *Drain all*, or an empty filter list, moves everything.
+
+It needs power: a teleporter without power (or damaged) does nothing, and the status says so. Its model glows **green while it is transferring**, **amber while it is on but idle**, red when it is off or has no power, and dark when damaged.
 
 Research: in worlds with research enabled the Cargo Teleporters are unlocked by the radio antenna (the same research that unlocks laser antennas).
 
@@ -32,6 +44,7 @@ Grids are connected through antennas you (or your faction) own, and connections 
 
 - **Radio antennas:** *both* grids need an antenna that is enabled, functional, **powered** and broadcasting, and each antenna must be within the other's range (i.e. the distance is at most the smaller of the two ranges). A grid with no antenna, a switched-off antenna or no power is not reachable, even when it is sitting right next to you.
 - **Laser antennas:** the link has to be *Connected* (the game only keeps a laser link up while both ends are working).
+- **Subgrids:** grids attached with rotors, pistons, hinges or suspensions count as part of the grid: reachable without an antenna, and their antennas are used too. A grid and its subgrids are one *Target Grid* (only the parent is listed), and the *Target Block* list covers all of them, grouped under a `-- <grid> --` header per grid when there is more than one, and the status panel says which subgrid the selected block is on. A receiving grid is reachable when any grid of it has a working antenna in range.
 
 ### Status panel
 
@@ -43,9 +56,11 @@ Mode: Send to target                 Waiting - no connection to the target grid 
 Grid: Station 1 (connected)
 Block: Cargo 1 (found)
 
-Teleporter inventory: Some
+Teleporter inventory: Some (74%)
 Target inventory: Empty
 ```
+
+The percentages are the fill of the inventories by volume. "Full" is the game's own verdict, so it can show a little under 100% when the next stack doesn't fit.
 
 ### Where the settings are stored
 
@@ -101,6 +116,19 @@ CycleSeconds=1.67        ; seconds between cycles, rounded to whole steps of 100
 ```
 
 A teleporter that is switched off uses no power. The defaults are exactly the block definitions' behaviour (idle = working), so nothing changes until the file is edited; for example `IdlePowerLargeBlockMW=0.2` makes an idle teleporter cheap and only a busy one expensive. A faster teleporter (more stacks, shorter cycle) or a slower, cheaper one (fewer stacks, longer cycle, less power) is just a different file. The status panel shows the speed and power the block currently has.
+
+## Player settings (glow colors)
+
+The glow colors are a setting of each player, not of the server: every player sees their own colors and nothing is synced. They are read once when a world loads from `CargoTeleporterClient.cfg`, in the same mod storage folder as the server file (see above), on the player's own computer. It is created with the defaults the first time a world loads; edit it and reload the world to apply changes.
+
+```
+[CargoTeleporter]
+CustomGlow=true              ; false = leave the glow to the game (green when on, red when off)
+WorkingGlowColor=#00FF00     ; while transferring; #RRGGBB or R,G,B
+IdleGlowColor=#FFAA00        ; while on but idle
+```
+
+Red (off or no power) and black (damaged) are always the game's own.
 
 ## Development
 

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Sandbox.ModAPI;
@@ -20,6 +21,7 @@ namespace CargoTeleporter
         private const long ThisGrid = 0;       // grid dropdown: the teleporter's own grid
         private const long NoBlock = 0;        // block dropdown: nothing selected
         private const long Unavailable = -1;   // grid/block dropdown: the saved selection can't be listed right now
+        private const long HeaderKey = -100;   // block dropdown: group headers use HeaderKey, HeaderKey - 1, ... (not selectable)
         private const long Send = 0, Pull = 1; // direction dropdown
 
         private static readonly string[] TeleporterSubtypes = { "LargeBlockSmallSorterTeleport", "SmallBlockMediumSorterTeleport" };
@@ -38,8 +40,11 @@ namespace CargoTeleporter
             public string ConfigText;
             public int Tick;
             public TeleporterConfig Config;
+            // Parent grids only: a grid and everything attached to it with rotors/pistons/hinges count as one grid.
             public readonly List<IMyCubeGrid> Grids = new List<IMyCubeGrid>();
-            public IMyCubeGrid SelectedGrid; // null when the saved grid is not connected
+            public IMyCubeGrid OwnParent;      // parent of the teleporter's own grid ("This grid")
+            public bool OwnGrid;               // the saved selection is the teleporter's own grid
+            public IMyCubeGrid SelectedGrid;   // parent of the saved grid; null when it is not connected
             public List<IMyCubeBlock> Blocks = new List<IMyCubeBlock>();
             public IMyCubeBlock SelectedBlock; // null when nothing is selected or the saved block can't be found
         }
@@ -85,7 +90,7 @@ namespace CargoTeleporter
                 if (snap == null) return;
 
                 content.Add(Item(ThisGrid, "(This grid)"));
-                foreach (var grid in snap.Grids.Where(x => x != _current.CubeGrid))
+                foreach (var grid in snap.Grids.Where(x => x.EntityId != snap.OwnParent.EntityId))
                     content.Add(Item(grid.EntityId, grid.DisplayName));
 
                 if (snap.SelectedGrid == null)
@@ -96,31 +101,31 @@ namespace CargoTeleporter
                 var snap = GetSnapshot(b);
                 if (snap == null) return ThisGrid;
                 if (snap.SelectedGrid == null) return Unavailable;
-                return snap.SelectedGrid == b.CubeGrid ? ThisGrid : snap.SelectedGrid.EntityId;
+                return snap.OwnGrid ? ThisGrid : snap.SelectedGrid.EntityId;
             };
             _grid.Setter = (b, key) =>
             {
-                if (key == Unavailable) return; // that's the current selection; nothing to change
+                if (key < 0) return; // Unavailable is the current selection; nothing to change
 
                 var snap = GetSnapshot(b);
                 if (snap == null) return;
 
                 var config = snap.Config;
-                IMyCubeGrid newGrid = b.CubeGrid;
+                var newGrid = snap.OwnParent;
                 if (key != ThisGrid)
                 {
                     newGrid = snap.Grids.FirstOrDefault(x => x.EntityId == key);
                     if (newGrid == null) return;
                 }
 
-                var own = newGrid == b.CubeGrid;
+                var own = newGrid.EntityId == snap.OwnParent.EntityId;
                 config.Grid = own ? "" : newGrid.DisplayName;
                 config.GridId = own ? 0 : newGrid.EntityId;
 
                 // Keep the block if it (same id, or else same name) is also on the new grid; otherwise it can't mean anything there.
                 var kept = config.Block == "" && config.BlockId == 0
                     ? null
-                    : GridNetwork.FindBlock(GridNetwork.GetStorageBlocks(newGrid, b), config.BlockId, config.Block, null);
+                    : GridNetwork.FindBlock(GridNetwork.GetStorageBlocks(GridNetwork.ClusterOf(newGrid), b), config.BlockId, config.Block, null);
                 config.BlockId = kept != null ? kept.EntityId : 0;
                 config.Block = kept != null ? kept.DisplayNameText : "";
                 Save(b, config);
@@ -136,8 +141,21 @@ namespace CargoTeleporter
                 if (snap == null) return;
 
                 content.Add(Item(NoBlock, "(None)"));
-                foreach (var block in snap.Blocks)
-                    content.Add(Item(block.EntityId, block.DisplayNameText));
+
+                // When blocks come from more than one grid (a parent and its subgrids), group them under a header
+                // line per grid instead of lengthening every name. Headers are not selectable (negative keys).
+                var parentId = snap.SelectedGrid != null ? snap.SelectedGrid.EntityId : 0;
+                var groups = snap.Blocks
+                    .GroupBy(x => x.CubeGrid.EntityId)
+                    .OrderBy(x => x.Key == parentId ? 0 : 1)
+                    .ThenBy(x => x.First().CubeGrid.DisplayName, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                var header = HeaderKey;
+                foreach (var group in groups)
+                {
+                    if (groups.Count > 1) content.Add(Item(header--, "-- " + group.First().CubeGrid.DisplayName + " --"));
+                    foreach (var block in group) content.Add(Item(block.EntityId, block.DisplayNameText));
+                }
 
                 if (IsBlockUnavailable(snap))
                     content.Add(Item(Unavailable, snap.Config.Block + (snap.SelectedGrid == null ? " (grid not connected)" : " (not found)")));
@@ -153,6 +171,11 @@ namespace CargoTeleporter
             _block.Setter = (b, key) =>
             {
                 if (key == Unavailable) return;
+                if (key < 0)
+                {
+                    Redraw(); // a group header was clicked: show the real selection again
+                    return;
+                }
 
                 var snap = GetSnapshot(b);
                 if (snap == null) return;
@@ -263,15 +286,32 @@ namespace CargoTeleporter
                 return _snapshot;
 
             var snap = new Snapshot { TeleporterId = teleporter.EntityId, ConfigText = configText, Tick = tick, Config = TeleporterConfig.Read(configText) };
-            snap.Grids.AddRange(GridNetwork.Enumerate(teleporter));
+            // One walk gives every reachable grid (subgrids included, so a saved subgrid selection still resolves);
+            // the dropdown only lists their parents.
+            var all = GridNetwork.Enumerate(teleporter).ToList();
+            var seen = new HashSet<long>();
+            foreach (var grid in all)
+            {
+                var parent = GridNetwork.ParentOf(grid);
+                if (seen.Add(parent.EntityId)) snap.Grids.Add(parent);
+            }
 
             var config = snap.Config;
-            snap.SelectedGrid = GridNetwork.IsOwnGrid(config, teleporter.CubeGrid)
-                ? teleporter.CubeGrid
-                : GridNetwork.FindGrid(snap.Grids, config.GridId, config.Grid);
+            snap.OwnParent = GridNetwork.ParentOf(teleporter.CubeGrid);
+            snap.OwnGrid = GridNetwork.IsOwnGrid(config, teleporter.CubeGrid);
+            if (snap.OwnGrid)
+            {
+                snap.SelectedGrid = snap.OwnParent;
+            }
+            else
+            {
+                var found = GridNetwork.FindGrid(all, config.GridId, config.Grid);
+                snap.SelectedGrid = found == null ? null : GridNetwork.ParentOf(found);
+            }
+
             if (snap.SelectedGrid != null)
             {
-                snap.Blocks = GridNetwork.GetStorageBlocks(snap.SelectedGrid, teleporter);
+                snap.Blocks = GridNetwork.GetStorageBlocks(GridNetwork.ClusterOf(snap.SelectedGrid), teleporter);
                 snap.SelectedBlock = GridNetwork.FindBlock(snap.Blocks, config.BlockId, config.Block, null);
             }
 

@@ -34,6 +34,8 @@ namespace CargoTeleporter
         private string _rangeState = "";
         private bool _importing;
         private int _stepsSinceTransfer;
+        private string _targetSubgrid = ""; // name of the subgrid the target block is on; empty if on the parent grid
+        private readonly List<MyInventoryItemFilter> _filters = new List<MyInventoryItemFilter>();
 
         private static readonly MyDefinitionId Electricity = MyDefinitionId.Parse("MyObjectBuilder_GasProperties/Electricity");
         private bool _basePowerKnown;
@@ -103,6 +105,29 @@ namespace CargoTeleporter
             _working = false;
             ProcessCore(timerTick);
             if (_working != wasWorking) PushPower();
+            UpdateGlow();
+        }
+
+        // The game colours the model red while the block is off or unpowered and black when damaged. While it is enabled
+        // and powered we show the player's working / idle colours (client settings; green and amber by default),
+        // re-applied every update because the game repaints its own colours whenever the block's state changes.
+        private void UpdateGlow()
+        {
+            try
+            {
+                if (MyAPIGateway.Utilities != null && MyAPIGateway.Utilities.IsDedicated) return;
+                if (!((IMyFunctionalBlock) _cargoTeleporter).Enabled || !_cargoTeleporter.IsWorking) return;
+
+                var settings = ClientConfigSession.Current;
+                if (!settings.CustomGlow) return;
+
+                var glow = _working ? settings.WorkingGlow : settings.IdleGlow;
+                ((IMyEntity) _cargoTeleporter).SetEmissiveParts("Emissive", new Color(glow.R, glow.G, glow.B), _working ? 1f : 0.6f);
+            }
+            catch (Exception ex)
+            {
+                Logging.WriteLine(ex.ToString());
+            }
         }
 
         private void ProcessCore(bool timerTick)
@@ -126,6 +151,13 @@ namespace CargoTeleporter
                     return;
                 }
 
+                // Enabled but without power (or damaged / still being built): nothing is transferred.
+                if (!_cargoTeleporter.IsWorking)
+                {
+                    SetStatus("Not working - no power, or the block is damaged", config, Check.NotChecked, Check.NotChecked);
+                    return;
+                }
+
                 if (config.Block == "")
                 {
                     SetStatus("No target - pick a Target Block in the terminal", config, Check.NotChecked, Check.NotChecked);
@@ -142,9 +174,9 @@ namespace CargoTeleporter
                     return;
                 }
 
-                bool gridFound;
+                bool gridFound, ownGrid;
                 IMyCubeGrid targetGrid;
-                var targetBlock = FindTarget(config, out gridFound, out targetGrid);
+                var targetBlock = FindTarget(config, out gridFound, out targetGrid, out ownGrid);
                 var gridCheck = gridFound ? Check.Yes : Check.No;
 
                 if (!gridFound)
@@ -155,7 +187,9 @@ namespace CargoTeleporter
                 }
 
                 // Links are by id, so keep the stored names/ids current (follows renames).
-                Remember(config, targetGrid, targetBlock);
+                Remember(config, targetGrid, targetBlock, ownGrid);
+                var targetCube = targetBlock as IMyCubeBlock;
+                _targetSubgrid = targetCube != null && targetCube.CubeGrid.EntityId != targetGrid.EntityId ? targetCube.CubeGrid.DisplayName : "";
 
                 if (targetBlock == null)
                 {
@@ -172,17 +206,25 @@ namespace CargoTeleporter
                 }
 
                 var inventories = "Teleporter inventory: " + Describe(_inventory) + "\nTarget inventory: " + Describe(targetInventory);
+
+                // The block's own sorter filter decides which items may move.
+                bool filterActive, whitelist;
+                ReadFilter(out filterActive, out whitelist);
+                var filterText = filterActive ? (whitelist ? "\nFilter: only listed items" : "\nFilter: all but listed items") : "";
+
                 string headline;
                 if (config.Sending)
                     headline = _inventory.Empty() ? "Idle - teleporter is empty"
+                        : !HasAllowedItem(_inventory, filterActive, whitelist) ? "Idle - no items match the filter"
                         : targetInventory.IsFull ? "Blocked - target inventory is full"
                         : "Teleporting";
                 else
                     headline = targetInventory.Empty() ? "Idle - target is empty"
+                        : !HasAllowedItem(targetInventory, filterActive, whitelist) ? "Idle - no items match the filter"
                         : _inventory.IsFull ? "Blocked - teleporter inventory is full"
                         : "Teleporting";
                 _working = headline == "Teleporting";
-                SetStatus(headline, config, gridCheck, Check.Yes, inventories);
+                SetStatus(headline, config, gridCheck, Check.Yes, inventories + filterText);
 
                 // Only the server moves items. The logic runs on every machine that has the block loaded, and each
                 // client would otherwise send the same transfer request to the server.
@@ -199,12 +241,12 @@ namespace CargoTeleporter
                     if (config.Sending)
                     {
                         if (targetInventory.IsFull || _inventory.Empty()) break;
-                        if (!targetInventory.TransferItemFrom(_inventory, 0, null, true, null, false)) break;
+                        if (!MoveOneStack(_inventory, targetInventory, filterActive, whitelist)) break;
                     }
                     else
                     {
                         if (targetInventory.Empty() || _inventory.IsFull) break;
-                        if (!_inventory.TransferItemFrom(targetInventory, 0, null, true, null, false)) break;
+                        if (!MoveOneStack(targetInventory, _inventory, filterActive, whitelist)) break;
                     }
                 }
             }
@@ -267,9 +309,8 @@ namespace CargoTeleporter
         /// Updates the stored names/ids to what the target is called now. Always done in memory (so the status shows
         /// current names); only the server writes it back to Custom Data.
         /// </summary>
-        private void Remember(TeleporterConfig config, IMyCubeGrid grid, IMyEntity block)
+        private void Remember(TeleporterConfig config, IMyCubeGrid grid, IMyEntity block, bool own)
         {
-            var own = grid.EntityId == _cargoTeleporter.CubeGrid.EntityId;
             var gridId = own ? 0 : grid.EntityId;
             var gridName = own ? "" : grid.DisplayName;
             var target = block as IMyCubeBlock;
@@ -296,31 +337,116 @@ namespace CargoTeleporter
             }
         }
 
-        private IMyEntity FindTarget(TeleporterConfig config, out bool gridFound, out IMyCubeGrid grid)
+        /// <summary>
+        /// Finds the target block. The target "grid" is a grid together with everything attached to it with rotors,
+        /// pistons and hinges, so the block is searched in all of them. <paramref name="grid"/> is the parent grid.
+        /// </summary>
+        private IMyEntity FindTarget(TeleporterConfig config, out bool gridFound, out IMyCubeGrid grid, out bool ownGrid)
         {
             Write("Looking for [" + config.Grid + " #" + config.GridId + "] " + config.Block + " #" + config.BlockId);
 
             IMyCubeGrid own = _cargoTeleporter.CubeGrid;
-            grid = GridNetwork.IsOwnGrid(config, own)
-                ? own
-                : GridNetwork.FindGrid(GridNetwork.Enumerate(_cargoTeleporter, Write), config.GridId, config.Grid);
+            ownGrid = GridNetwork.IsOwnGrid(config, own);
+            if (ownGrid)
+            {
+                grid = GridNetwork.ParentOf(own);
+            }
+            else
+            {
+                var found = GridNetwork.FindGrid(GridNetwork.Enumerate(_cargoTeleporter, Write), config.GridId, config.Grid);
+                grid = found == null ? null : GridNetwork.ParentOf(found);
+            }
+
             gridFound = grid != null;
             if (grid == null) return null;
 
             // The teleporter's owner must have access to the target, the same as in the terminal's remote access.
-            return GridNetwork.FindBlock(grid, config.BlockId, config.Block,
+            return GridNetwork.FindBlockInGrids(GridNetwork.ClusterOf(grid), config.BlockId, config.Block,
                 x => x.EntityId != _cargoTeleporter.EntityId && OwnershipUtils.CanAccess(_cargoTeleporter, x));
         }
 
+        /// <summary>Moves the first stack in <paramref name="source"/> that the filter allows and that fits; false if none moved.</summary>
+        private bool MoveOneStack(IMyInventory source, IMyInventory destination, bool filterActive, bool whitelist)
+        {
+            var items = source.GetItems();
+            var tried = 0;
+            for (var i = 0; i < items.Count && tried < 20; i++)
+            {
+                if (!IsAllowed(filterActive, whitelist, items[i].Content.GetId())) continue;
+
+                tried++;
+                if (destination.TransferItemFrom(source, i, null, true, null, false)) return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Reads the sorter filter of this block. The filter is only applied when "Drain all" is off and the list is not
+        /// empty; an empty list means "everything", as before filters were supported.
+        /// </summary>
+        private void ReadFilter(out bool active, out bool whitelist)
+        {
+            active = false;
+            whitelist = true;
+
+            var sorter = _cargoTeleporter as Sandbox.ModAPI.IMyConveyorSorter;
+            if (sorter == null || sorter.DrainAll) return;
+
+            _filters.Clear();
+            sorter.GetFilterList(_filters);
+            if (_filters.Count == 0) return;
+
+            active = true;
+            whitelist = sorter.Mode == MyConveyorSorterMode.Whitelist;
+        }
+
+        private bool IsAllowed(bool filterActive, bool whitelist, MyDefinitionId item)
+        {
+            if (!filterActive) return true;
+
+            var listed = false;
+            foreach (var filter in _filters)
+            {
+                if (filter.AllSubTypes ? filter.ItemId.TypeId == item.TypeId : filter.ItemId == item)
+                {
+                    listed = true;
+                    break;
+                }
+            }
+
+            return whitelist ? listed : !listed;
+        }
+
+        private bool HasAllowedItem(IMyInventory source, bool filterActive, bool whitelist)
+        {
+            if (!filterActive) return !source.Empty();
+
+            foreach (var item in source.GetItems())
+                if (IsAllowed(filterActive, whitelist, item.Content.GetId())) return true;
+
+            return false;
+        }
+
+        // "Empty", "Some (74%)" or "Full (100%)". "Full" is the game's own verdict (volume, mass or item count), so it can
+        // show a little under 100% when the next stack simply doesn't fit.
         private static string Describe(IMyInventory inventory)
         {
-            return inventory.IsFull ? "Full" : inventory.Empty() ? "Empty" : "Some";
+            var label = inventory.IsFull ? "Full" : inventory.Empty() ? "Empty" : "Some";
+            if (inventory.Empty()) return label;
+
+            var max = (double) (float) inventory.MaxVolume;
+            if (max <= 0 || max > 1e9) return label; // unlimited volume: a percentage means nothing
+
+            var percent = (int) Math.Round(100.0 * (float) inventory.CurrentVolume / max);
+            return label + " (" + Math.Min(100, Math.Max(0, percent)) + "%)";
         }
 
         private void SetStatus(string headline, TeleporterConfig config, Check grid, Check block, string inventories = "")
         {
             var gridLabel = UsesOwnGrid(config) ? "(This grid)" : config.Grid + Label(grid, "connected", "NO CONNECTION");
-            var blockLabel = config.Block == "" ? "(none selected)" : config.Block + Label(block, "found", "NOT FOUND");
+            var blockLabel = config.Block == "" ? "(none selected)"
+                : config.Block + Label(block, block == Check.Yes && _targetSubgrid != "" ? "found, on " + _targetSubgrid : "found", "NOT FOUND");
 
             var sb = new StringBuilder();
             sb.Append("Status: ").Append(headline);
