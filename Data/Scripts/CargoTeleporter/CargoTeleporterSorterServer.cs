@@ -370,7 +370,7 @@ namespace CargoTeleporter
             {
                 if (_cargoTeleporter == null || _cargoTeleporter.MarkedForClose) return;
 
-                var sink = _cargoTeleporter.Components.Get<MyResourceSinkComponentBase>();
+                var sink = ((IMyCubeBlock) _cargoTeleporter).ResourceSink; // the mod API exposes the power sink on the block
                 if (sink == null)
                 {
                     LogPower("no power sink found on " + _cargoTeleporter.DisplayNameText + "; power settings are not applied");
@@ -426,7 +426,7 @@ namespace CargoTeleporter
 
             try
             {
-                var sink = _cargoTeleporter.Components.Get<MyResourceSinkComponentBase>();
+                var sink = ((IMyCubeBlock) _cargoTeleporter).ResourceSink; // the mod API exposes the power sink on the block
                 if (sink != null) sink.SetRequiredInputByType(Electricity, RequiredPower());
             }
             catch (Exception ex)
